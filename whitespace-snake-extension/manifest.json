@@ -3,6 +3,7 @@
   "description": "A snake game right on your webpage!",
   "version": "1.0",
   "manifest_version": 3,
+  "permissions": ["storage"],
 
   "action": {
     "default_popup": "popup/popup.html",
@@ -19,8 +20,8 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["scripts/snake-engine.js", "menu.js"],
-      "css": ["style.css"],
+      "js": ["scripts/snake-engine.js", "scripts/scoring.js", "scripts/leaderboard.js", "scripts/leaderboard-ui.js", "menu.js"],
+      "css": ["style.css", "scoring.css"],
       "run_at": "document_idle"
     }
   ]

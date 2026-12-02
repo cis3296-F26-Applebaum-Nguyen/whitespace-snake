@@ -48,6 +48,11 @@
   const startBtn = document.getElementById('snake-start-btn');
   const canvas = document.getElementById('snake-canvas');
   const ctx = canvas.getContext('2d');
+  const scoring = window.WhiteSpaceSnakeScoring && new window.WhiteSpaceSnakeScoring();
+  const leaderboard = window.WhiteSpaceSnakeLeaderboard && new window.WhiteSpaceSnakeLeaderboard();
+  const scoringUI = scoring && leaderboard
+    ? window.WhiteSpaceSnakeLeaderboardUI?.mount(root, scoring, leaderboard, pauseGame)
+    : null;
 
   //SnakeEngine Setup
   let apple = null;
@@ -98,6 +103,10 @@
 
   function resumeGame() {
     if (state.gameStatus === 'OVER') return;
+    if (state.gameStatus === 'READY') {
+      scoring?.startSession();
+      scoringUI?.startSession();
+    }
     state.gameStatus = 'RUNNING';
     syncUI();
     startLoop();
@@ -107,6 +116,8 @@
     snake.reset();
     apple = snake.spawnApple(boardSize);
     state.tickCount = 0;
+    scoring?.startSession();
+    scoringUI?.startSession();
     state.gameStatus = 'RUNNING';
     stopLoop();
     syncUI();
@@ -135,6 +146,7 @@
   //UI & Canvas Rendering
   function syncUI() {
     root.classList.toggle('is-hidden', !state.isVisible);
+    if (!state.isVisible || state.gameStatus === 'RUNNING') scoringUI?.closePanel();
 
     const isReady = state.gameStatus === 'READY';
     const isPaused = state.gameStatus === 'PAUSED';
@@ -152,13 +164,26 @@
   function tick() {
     const result = snake.tick();
     if (result.ateApple) apple = snake.spawnApple(boardSize);
+    if (result.ateApple && result.alive) {
+      scoring?.recordApple();
+      scoringUI?.updateScore();
+    }
     state.tickCount += 1;
     tickEl.textContent = state.tickCount;
 
-    if (!result.alive) {
+    if (result.alive === false) {
       state.gameStatus = 'OVER';
       stopLoop();
       syncUI();
+      const entry = scoring?.finishSession();
+      if (entry?.score > 0 && leaderboard) {
+        queueMicrotask(() => {
+          if (scoringUI) scoringUI.saveResult(entry);
+          else leaderboard.saveScore(entry).catch((error) => {
+            console.warn('WhiteSpace Snake could not save this score.', error);
+          });
+        });
+      }
     }
   }
 
