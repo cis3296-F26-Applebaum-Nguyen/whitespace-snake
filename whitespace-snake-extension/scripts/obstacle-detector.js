@@ -60,11 +60,14 @@
       if (ignoreSelector && el.closest(ignoreSelector)) continue;
       if (el.tagName === "INPUT" && el.type === "hidden") continue;
 
+      // Skip off-screen elements before the slower checks, so scanning while scrolling stays fast.
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.right <= 0 || r.top >= win.innerHeight || r.left >= win.innerWidth) continue;
+
       const style = win.getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) continue;
 
       const tag = el.tagName.toLowerCase();
-      const r = el.getBoundingClientRect();
       let rect = { x: r.left, y: r.top, width: r.width, height: r.height };
       if (TEXT_TAGS.has(tag)) {
         // Tighter box around the text. Some pages have odd hidden pieces that make the
@@ -224,6 +227,27 @@
     return false;
   }
 
+  /**
+   * Grid squares the snake can get to from `start` without touching an obstacle.
+   * Pockets sealed off by obstacles are left out, so apples never spawn in them.
+   * `inset` forgives small overlaps: a square only counts as blocked when an obstacle
+   * reaches more than `inset` px into it. Useful when obstacles aren't snapped to the grid.
+   * @returns {Set<string>} keys of the form "x,y" (top-left corner, canvas px)
+   */
+  function reachableCells(obstacles, board, size, start, inset = 0) {
+    const cells = new Set();
+    const queue = [start];
+    while (queue.length) {
+      const { x, y } = queue.pop();
+      const key = `${x},${y}`;
+      if (x < 0 || y < 0 || x + size > board.width || y + size > board.height) continue;
+      if (cells.has(key) || hits(obstacles, x + inset, y + inset, size - inset * 2)) continue;
+      cells.add(key);
+      queue.push({ x: x + size, y }, { x: x - size, y }, { x, y: y + size }, { x, y: y - size });
+    }
+    return cells;
+  }
+
   function boundsOf(s) {
     return s.type === "circle"
       ? { x: s.x - s.radius, y: s.y - s.radius, width: s.radius * 2, height: s.radius * 2 }
@@ -257,7 +281,7 @@
     return Math.max(lo, Math.min(hi, v));
   }
 
-  const ObstacleDetector = { collect, select, detect, hits, DEFAULTS: Object.freeze({ ...DEFAULTS }) };
+  const ObstacleDetector = { collect, select, detect, hits, reachableCells, DEFAULTS: Object.freeze({ ...DEFAULTS }) };
 
   // Works as a plain content script / DevTools snippet (global) and in Node (module.exports).
   root.ObstacleDetector = ObstacleDetector;
