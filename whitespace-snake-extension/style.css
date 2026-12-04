@@ -80,20 +80,131 @@
 #snake-pause-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(44, 44, 53, 0.822);
+  background: rgba(18, 18, 24, 0.82);
   display: flex;
-  flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 12px;
+  padding: 20px;
 }
 
 #snake-pause-overlay.is-hidden {
   display: none;
 }
 
+#snake-overlay-menu,
+#snake-settings-view {
+  display: flex;
+  width: min(100%, 300px);
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid #3f3f46;
+  border-radius: 12px;
+  background: #18181b;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  text-align: center;
+}
+
+#snake-overlay-menu.is-hidden,
+#snake-settings-view.is-hidden {
+  display: none;
+}
+
 #snake-pause-title {
   margin: 0;
-  font-size: 18px;
-  letter-spacing: 0.5px;
+  font-size: 22px;
+  letter-spacing: 0.4px;
+}
+
+#snake-settings-view h3 {
+  margin: 0;
+  font-size: 20px;
+}
+
+#snake-settings-view {
+  width: min(100%, 360px);
+  max-height: 100%;
+  align-items: stretch;
+  overflow-y: auto;
+}
+
+#snake-settings-view h3,
+#snake-settings-view > p {
+  text-align: center;
+}
+
+#snake-settings-view p {
+  margin: 0 0 4px;
+  color: #a1a1aa;
+  font-size: 14px;
+}
+
+#snake-keybinds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.snake-setting-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#snake-adaptive-colors,
+#snake-red-green-colorblind {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #4f46e5;
+}
+
+#snake-adaptive-colors-status,
+#snake-red-green-colorblind-status {
+  font-size: 12px;
+}
+
+.snake-keybind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#snake-settings-view #snake-keybinds .snake-btn {
+  width: auto;
+  min-width: 120px;
+  max-width: 62%;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+
+#snake-keybind-status {
+  min-height: 2.4em;
+  font-size: 12px;
+}
+
+#snake-overlay-menu .snake-btn,
+#snake-settings-view .snake-btn {
+  width: 100%;
+  min-height: 36px;
+}
+
+.snake-btn-secondary {
+  background: #3f3f46;
+}
+
+.snake-btn-secondary:hover {
+  background: #52525b;
+}
+
+.snake-btn:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }

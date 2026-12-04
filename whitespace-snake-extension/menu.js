@@ -13,6 +13,16 @@
 
   const SEGMENT_SIZE = 15;
   const HUD_HEIGHT = 40; // px
+  const DIRECTIONS = ['up', 'down', 'left', 'right'];
+  const KEY_BINDINGS_STORAGE_KEY = 'snakeKeyBindings';
+  const ADAPTIVE_COLORS_STORAGE_KEY = 'snakeAdaptiveColors';
+  const RED_GREEN_COLORBLIND_STORAGE_KEY = 'snakeRedGreenColorblind';
+  const DEFAULT_KEY_BINDINGS = {
+    up: [{ code: 'ArrowUp', label: 'Arrow Up' }, { code: 'KeyW', label: 'W' }],
+    down: [{ code: 'ArrowDown', label: 'Arrow Down' }, { code: 'KeyS', label: 'S' }],
+    left: [{ code: 'ArrowLeft', label: 'Arrow Left' }, { code: 'KeyA', label: 'A' }],
+    right: [{ code: 'ArrowRight', label: 'Arrow Right' }, { code: 'KeyD', label: 'D' }]
+  };
 
   //Independent State
   const state = {
@@ -36,8 +46,49 @@
     </div>
     <div id="snake-board-area">
       <canvas id="snake-canvas" width="300" height="300"></canvas>
-      <div id="snake-pause-overlay" class="is-hidden">
-        <h3 id="snake-pause-title">PAUSED</h3>
+      <div id="snake-pause-overlay" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="snake-pause-title">
+        <div id="snake-overlay-menu">
+          <h3 id="snake-pause-title">PAUSED</h3>
+          <button id="snake-overlay-action-btn" class="snake-btn" type="button">Resume</button>
+          <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
+        </div>
+        <div id="snake-settings-view" class="is-hidden">
+          <h3 id="snake-settings-title">Settings</h3>
+          <p>Choose a direction, then press any key to assign it.</p>
+          <div id="snake-keybinds">
+            <div class="snake-keybind-row">
+              <span>Move up</span>
+              <button id="snake-keybind-up" class="snake-btn snake-btn-secondary" type="button">Arrow Up / W</button>
+            </div>
+            <div class="snake-keybind-row">
+              <span>Move down</span>
+              <button id="snake-keybind-down" class="snake-btn snake-btn-secondary" type="button">Arrow Down / S</button>
+            </div>
+            <div class="snake-keybind-row">
+              <span>Move left</span>
+              <button id="snake-keybind-left" class="snake-btn snake-btn-secondary" type="button">Arrow Left / A</button>
+            </div>
+            <div class="snake-keybind-row">
+              <span>Move right</span>
+              <button id="snake-keybind-right" class="snake-btn snake-btn-secondary" type="button">Arrow Right / D</button>
+            </div>
+          </div>
+          <button id="snake-keybind-reset" class="snake-btn snake-btn-secondary" type="button">Restore default keybinds</button>
+          <p id="snake-keybind-status" role="status" aria-live="polite">Loading saved key bindings...</p>
+          <div class="snake-setting-option">
+            <label for="snake-adaptive-colors">Adaptive colors</label>
+            <input id="snake-adaptive-colors" type="checkbox" disabled>
+          </div>
+          <p>Adapts colors to the page background. With Red-Green Colorblind on, it adjusts brightness while preserving blue and yellow.</p>
+          <p id="snake-adaptive-colors-status" role="status" aria-live="polite">Loading color setting...</p>
+          <div class="snake-setting-option">
+            <label for="snake-red-green-colorblind">Red-Green Colorblind</label>
+            <input id="snake-red-green-colorblind" type="checkbox" disabled>
+          </div>
+          <p>Uses a blue snake and yellow apple instead of green and red.</p>
+          <p id="snake-red-green-colorblind-status" role="status" aria-live="polite">Loading color setting...</p>
+          <button id="snake-settings-back-btn" class="snake-btn" type="button">Back to game</button>
+        </div>
       </div>
     </div>
   `;
@@ -49,8 +100,336 @@
   const closeBtn = document.getElementById('snake-close-btn');
   const pauseOverlay = document.getElementById('snake-pause-overlay');
   const pauseTitleEl = document.getElementById('snake-pause-title');
+  const overlayActionBtn = document.getElementById('snake-overlay-action-btn');
+  const settingsBtn = document.getElementById('snake-settings-btn');
+  const overlayMenu = document.getElementById('snake-overlay-menu');
+  const settingsView = document.getElementById('snake-settings-view');
+  const settingsBackBtn = document.getElementById('snake-settings-back-btn');
+  const keyBindingButtons = Object.fromEntries(
+    DIRECTIONS.map((direction) => [direction, document.getElementById(`snake-keybind-${direction}`)])
+  );
+  const restoreKeyBindingsBtn = document.getElementById('snake-keybind-reset');
+  const keyBindingStatus = document.getElementById('snake-keybind-status');
+  const adaptiveColorsCheckbox = document.getElementById('snake-adaptive-colors');
+  const adaptiveColorsStatus = document.getElementById('snake-adaptive-colors-status');
+  const redGreenColorblindCheckbox = document.getElementById('snake-red-green-colorblind');
+  const redGreenColorblindStatus = document.getElementById('snake-red-green-colorblind-status');
   const canvas = document.getElementById('snake-canvas');
   const ctx = canvas.getContext('2d');
+  let keyBindings = copyDefaultKeyBindings();
+  let keyBindingCaptureDirection = null;
+  let keyBindingsLoaded = false;
+  let adaptiveColorsEnabled = false;
+  let redGreenColorblindEnabled = false;
+
+  function copyDefaultKeyBindings() {
+    return JSON.parse(JSON.stringify(DEFAULT_KEY_BINDINGS));
+  }
+
+  function renderKeyBindings() {
+    restoreKeyBindingsBtn.disabled = !keyBindingsLoaded;
+    DIRECTIONS.forEach((direction) => {
+      const button = keyBindingButtons[direction];
+      button.disabled = !keyBindingsLoaded;
+      button.textContent = keyBindingCaptureDirection === direction
+        ? 'Press any key...'
+        : keyBindings[direction].map((binding) => binding.label).join(' / ');
+      button.setAttribute('aria-label', `Set Move ${direction} key`);
+    });
+  }
+
+  function keyboardCode(event) {
+    if (event.code && event.code !== 'Unidentified') return event.code;
+    return `Key:${event.key.toLowerCase()}`;
+  }
+
+  function keyboardLabel(event) {
+    if (event.key === ' ') return 'Space';
+    if (event.key.startsWith('Arrow')) return event.key.replace('Arrow', 'Arrow ');
+    return event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  }
+
+  function parseBackgroundColor(value) {
+    const match = value.match(/^rgba?\((.+)\)$/i);
+    if (!match) return null;
+
+    const parts = match[1].split(/[,/\s]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+
+    const channels = parts.slice(0, 3).map(Number);
+    const alpha = parts.length > 3
+      ? Math.min(1, Math.max(0, parseFloat(parts[3]) / (parts[3].endsWith('%') ? 100 : 1)))
+      : 1;
+    if (channels.some((channel) => !Number.isFinite(channel)) || alpha === 0) return null;
+
+    return { channels, alpha };
+  }
+
+  function pageBackgroundColorAt(x, y) {
+    const canvasBounds = canvas.getBoundingClientRect();
+    const viewportX = canvasBounds.left + x + SEGMENT_SIZE / 2;
+    const viewportY = canvasBounds.top + y + SEGMENT_SIZE / 2;
+    const pageElement = document.elementsFromPoint(viewportX, viewportY)
+      .find((element) => !element.closest('#snake-ext-root')) || document.body;
+    const ancestors = [];
+    for (let element = pageElement; element; element = element.parentElement) {
+      ancestors.push(element);
+    }
+
+    let color = [255, 255, 255];
+    for (let index = ancestors.length - 1; index >= 0; index -= 1) {
+      const background = parseBackgroundColor(
+        window.getComputedStyle(ancestors[index]).backgroundColor
+      );
+      if (!background) continue;
+      color = color.map((channel, channelIndex) =>
+        Math.round(background.channels[channelIndex] * background.alpha + channel * (1 - background.alpha))
+      );
+    }
+    return color;
+  }
+
+  function mixColors(first, second, amount) {
+    return first.map((channel, index) =>
+      Math.round(channel * (1 - amount) + second[index] * amount)
+    );
+  }
+
+  function toRgbColor(channels) {
+    return `rgb(${channels.join(', ')})`;
+  }
+
+  function adaptiveSnakePalette() {
+    const head = snake.getHead();
+    const opposite = pageBackgroundColorAt(head.x, head.y).map((channel) => 255 - channel);
+    const luminance = opposite[0] * 0.299 + opposite[1] * 0.587 + opposite[2] * 0.114;
+    const headTarget = luminance > 127 ? [0, 0, 0] : [255, 255, 255];
+    return {
+      head: toRgbColor(mixColors(opposite, headTarget, 0.22)),
+      body: toRgbColor(opposite)
+    };
+  }
+
+  function adaptiveApplePalette() {
+    const pageColor = pageBackgroundColorAt(apple.x, apple.y);
+    return {
+      fill: toRgbColor(pageColor.map((channel) => 255 - channel)),
+      outline: toRgbColor(pageColor)
+    };
+  }
+
+  function isLightPageBackgroundAt(x, y) {
+    const [red, green, blue] = pageBackgroundColorAt(x, y);
+    return red * 0.299 + green * 0.587 + blue * 0.114 > 127;
+  }
+
+  function colorblindSnakePaletteAt(x, y) {
+    return isLightPageBackgroundAt(x, y)
+      ? { head: '#2563eb', body: '#1d4ed8' }
+      : { head: '#93c5fd', body: '#60a5fa' };
+  }
+
+  function colorblindApplePaletteAt(x, y) {
+    const pageColor = pageBackgroundColorAt(x, y);
+    const lightBackground = pageColor[0] * 0.299 + pageColor[1] * 0.587 + pageColor[2] * 0.114 > 127;
+    return {
+      fill: lightBackground ? '#a16207' : '#fde047',
+      outline: toRgbColor(pageColor)
+    };
+  }
+
+  function isValidKeyBindings(bindings) {
+    if (!bindings || typeof bindings !== 'object') return false;
+
+    const assignedCodes = new Set();
+    return DIRECTIONS.every((direction) =>
+      Array.isArray(bindings[direction]) &&
+      bindings[direction].length > 0 &&
+      bindings[direction].every((binding) => {
+        if (
+          !binding ||
+          typeof binding.code !== 'string' ||
+          !binding.code ||
+          typeof binding.label !== 'string' ||
+          !binding.label ||
+          assignedCodes.has(binding.code)
+        ) {
+          return false;
+        }
+        assignedCodes.add(binding.code);
+        return true;
+      })
+    );
+  }
+
+  function loadKeyBindings() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      console.error('Chrome storage is unavailable; using default movement keys.');
+      keyBindingStatus.textContent = 'Storage unavailable; default keys are active.';
+      keyBindingsLoaded = true;
+      renderKeyBindings();
+      return;
+    }
+
+    chrome.storage.local.get(KEY_BINDINGS_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load movement key bindings:', chrome.runtime.lastError.message);
+        keyBindingStatus.textContent = 'Could not load saved keys; using defaults.';
+        keyBindingsLoaded = true;
+        renderKeyBindings();
+        return;
+      }
+
+      const savedBindings = result[KEY_BINDINGS_STORAGE_KEY];
+      if (savedBindings !== undefined && !isValidKeyBindings(savedBindings)) {
+        console.error('Saved movement key bindings are invalid; using defaults.');
+        keyBindingStatus.textContent = 'Saved keys were invalid; using defaults.';
+      } else if (savedBindings !== undefined) {
+        keyBindings = savedBindings;
+      }
+
+      if (savedBindings === undefined || isValidKeyBindings(savedBindings)) {
+        keyBindingStatus.textContent = 'Changes are saved automatically.';
+      }
+      keyBindingsLoaded = true;
+      renderKeyBindings();
+    });
+  }
+
+  function loadAdaptiveColors() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveColorsStatus.textContent = 'Storage unavailable; adaptive colors are off.';
+      adaptiveColorsCheckbox.disabled = false;
+      return;
+    }
+
+    chrome.storage.local.get(ADAPTIVE_COLORS_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load adaptive color setting:', chrome.runtime.lastError.message);
+        adaptiveColorsStatus.textContent = 'Could not load saved setting; adaptive colors are off.';
+      } else {
+        const savedSetting = result[ADAPTIVE_COLORS_STORAGE_KEY];
+        if (savedSetting !== undefined && typeof savedSetting !== 'boolean') {
+          console.error('Saved adaptive color setting is invalid; adaptive colors are off.');
+          adaptiveColorsStatus.textContent = 'Saved setting was invalid; adaptive colors are off.';
+        } else {
+          adaptiveColorsEnabled = savedSetting ?? false;
+          adaptiveColorsStatus.textContent = `Adaptive colors are ${adaptiveColorsEnabled ? 'on' : 'off'}.`;
+        }
+      }
+
+      adaptiveColorsCheckbox.checked = adaptiveColorsEnabled;
+      adaptiveColorsCheckbox.disabled = false;
+      render();
+    });
+  }
+
+  function saveAdaptiveColors() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveColorsStatus.textContent = 'Could not save setting; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [ADAPTIVE_COLORS_STORAGE_KEY]: adaptiveColorsEnabled }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save adaptive color setting:', chrome.runtime.lastError.message);
+        adaptiveColorsStatus.textContent = 'Could not save adaptive color setting.';
+        return;
+      }
+      adaptiveColorsStatus.textContent = `Adaptive colors are ${adaptiveColorsEnabled ? 'on' : 'off'}.`;
+    });
+  }
+
+  function loadRedGreenColorblind() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      redGreenColorblindStatus.textContent = 'Storage unavailable; Red-Green Colorblind is off.';
+      redGreenColorblindCheckbox.disabled = false;
+      return;
+    }
+
+    chrome.storage.local.get(RED_GREEN_COLORBLIND_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load Red-Green Colorblind setting:', chrome.runtime.lastError.message);
+        redGreenColorblindStatus.textContent = 'Could not load saved setting; Red-Green Colorblind is off.';
+      } else {
+        const savedSetting = result[RED_GREEN_COLORBLIND_STORAGE_KEY];
+        if (savedSetting !== undefined && typeof savedSetting !== 'boolean') {
+          console.error('Saved Red-Green Colorblind setting is invalid; setting is off.');
+          redGreenColorblindStatus.textContent = 'Saved setting was invalid; Red-Green Colorblind is off.';
+        } else {
+          redGreenColorblindEnabled = savedSetting ?? false;
+          redGreenColorblindStatus.textContent =
+            `Red-Green Colorblind is ${redGreenColorblindEnabled ? 'on' : 'off'}.`;
+        }
+      }
+
+      redGreenColorblindCheckbox.checked = redGreenColorblindEnabled;
+      redGreenColorblindCheckbox.disabled = false;
+      render();
+    });
+  }
+
+  function saveRedGreenColorblind() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      redGreenColorblindStatus.textContent = 'Could not save setting; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set(
+      { [RED_GREEN_COLORBLIND_STORAGE_KEY]: redGreenColorblindEnabled },
+      () => {
+        if (chrome.runtime.lastError) {
+          console.error('Could not save Red-Green Colorblind setting:', chrome.runtime.lastError.message);
+          redGreenColorblindStatus.textContent = 'Could not save Red-Green Colorblind setting.';
+          return;
+        }
+        redGreenColorblindStatus.textContent =
+          `Red-Green Colorblind is ${redGreenColorblindEnabled ? 'on' : 'off'}.`;
+      }
+    );
+  }
+
+  function saveKeyBindings(statusMessage) {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      console.error('Chrome storage is unavailable; movement key changes will not persist.');
+      keyBindingStatus.textContent = 'Could not save keys; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [KEY_BINDINGS_STORAGE_KEY]: keyBindings }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save movement key bindings:', chrome.runtime.lastError.message);
+        keyBindingStatus.textContent = 'Could not save the key binding.';
+        return;
+      }
+      keyBindingStatus.textContent = statusMessage;
+    });
+  }
+
+  function captureKeyBinding(event) {
+    const direction = keyBindingCaptureDirection;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+
+    const binding = {
+      code: keyboardCode(event),
+      label: keyboardLabel(event)
+    };
+    const conflict = DIRECTIONS.find((otherDirection) =>
+      otherDirection !== direction &&
+      keyBindings[otherDirection].some((assigned) => assigned.code === binding.code)
+    );
+    if (conflict) {
+      keyBindingStatus.textContent = `That key is already assigned to Move ${conflict}. Choose another key.`;
+      return;
+    }
+
+    keyBindings = { ...keyBindings, [direction]: [binding] };
+    keyBindingCaptureDirection = null;
+    renderKeyBindings();
+    saveKeyBindings(`Move ${direction} is now ${binding.label}.`);
+  }
 
   //SnakeEngine Setup
   let apple = null;
@@ -189,6 +568,8 @@
   function hideContainer() {
     // Closing hides the UI and pauses an active game while preserving ticks & snake
     state.isVisible = false;
+    keyBindingCaptureDirection = null;
+    renderKeyBindings();
     pauseGame();
     syncUI();
   }
@@ -214,16 +595,29 @@
     const showOverlay = isPaused || isOver;
 
     pauseOverlay.classList.toggle('is-hidden', !showOverlay);
+    overlayMenu.classList.remove('is-hidden');
+    settingsView.classList.add('is-hidden');
 
-    if(isOver){
-        pauseTitleEl.textContent ='Game Over';
-        togglePauseBtn.textContent = 'Respawn';
-
-    }else{
-        pauseTitleEl.textContent ='Paused';  
-        togglePauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
+    if (isOver) {
+      pauseTitleEl.textContent = 'Game Over';
+      togglePauseBtn.textContent = 'Respawn';
+      overlayActionBtn.textContent = 'Respawn';
+    } else {
+      pauseTitleEl.textContent = 'Paused';
+      togglePauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
+      overlayActionBtn.textContent = 'Resume';
     }
     tickEl.textContent = state.tickCount;
+  }
+
+  function handlePrimaryAction() {
+    if (state.gameStatus === 'OVER') {
+      respawnGame();
+    } else if (state.gameStatus === 'RUNNING') {
+      pauseGame();
+    } else {
+      resumeGame();
+    }
   }
 
   function tick() {
@@ -273,13 +667,38 @@
 
     // Draw snake segments (head slightly darker)
     const segments = snake.getSegments();
+    let snakeColors;
+    if (adaptiveColorsEnabled && redGreenColorblindEnabled) {
+      snakeColors = colorblindSnakePaletteAt(segments[0].x, segments[0].y);
+    } else if (adaptiveColorsEnabled) {
+      snakeColors = adaptiveSnakePalette();
+    } else if (redGreenColorblindEnabled) {
+      snakeColors = { head: '#60a5fa', body: '#2563eb' };
+    } else {
+      snakeColors = { head: '#4ade80', body: '#22c55e' };
+    }
     segments.forEach((seg, index) => {
-      ctx.fillStyle = index === 0 ? '#4ade80' : '#22c55e';
+      ctx.fillStyle = index === 0 ? snakeColors.head : snakeColors.body;
       ctx.fillRect(seg.x, seg.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
     });
     if (apple) {
-      ctx.fillStyle = '#ef4444';
+      let appleColors;
+      if (adaptiveColorsEnabled && redGreenColorblindEnabled) {
+        appleColors = colorblindApplePaletteAt(apple.x, apple.y);
+      } else if (adaptiveColorsEnabled) {
+        appleColors = adaptiveApplePalette();
+      } else if (redGreenColorblindEnabled) {
+        appleColors = { fill: '#facc15', outline: null };
+      } else {
+        appleColors = { fill: '#ef4444', outline: null };
+      }
+      ctx.fillStyle = appleColors.fill;
       ctx.fillRect(apple.x, apple.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
+      if (appleColors.outline) {
+        ctx.strokeStyle = appleColors.outline;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(apple.x + 1, apple.y + 1, SEGMENT_SIZE - 3, SEGMENT_SIZE - 3);
+      }
     }
 
   }
@@ -296,6 +715,62 @@
     }else{
         resumeGame();
     }
+  });
+
+  overlayActionBtn.addEventListener('click', () => {
+    if (state.gameStatus === 'OVER') {
+      respawnGame();
+    } else if (state.gameStatus === 'PAUSED') {
+      resumeGame();
+    }
+  });
+
+  settingsBtn.addEventListener('click', () => {
+    overlayMenu.classList.add('is-hidden');
+    settingsView.classList.remove('is-hidden');
+    pauseOverlay.setAttribute('aria-labelledby', 'snake-settings-title');
+  });
+
+  settingsBackBtn.addEventListener('click', () => {
+    settingsView.classList.add('is-hidden');
+    overlayMenu.classList.remove('is-hidden');
+    pauseOverlay.setAttribute('aria-labelledby', 'snake-pause-title');
+  });
+
+  DIRECTIONS.forEach((direction) => {
+    keyBindingButtons[direction].addEventListener('click', () => {
+      if (keyBindingCaptureDirection === direction) {
+        keyBindingCaptureDirection = null;
+        renderKeyBindings();
+        keyBindingStatus.textContent = 'Key assignment canceled.';
+        return;
+      }
+
+      keyBindingCaptureDirection = direction;
+      renderKeyBindings();
+      keyBindingStatus.textContent = `Press any key for Move ${direction}. Click the button again to cancel.`;
+    });
+  });
+
+  restoreKeyBindingsBtn.addEventListener('click', () => {
+    keyBindingCaptureDirection = null;
+    keyBindings = copyDefaultKeyBindings();
+    renderKeyBindings();
+    saveKeyBindings('Default key bindings restored.');
+  });
+
+  adaptiveColorsCheckbox.addEventListener('change', () => {
+    adaptiveColorsEnabled = adaptiveColorsCheckbox.checked;
+    adaptiveColorsStatus.textContent = 'Saving adaptive color setting...';
+    render();
+    saveAdaptiveColors();
+  });
+
+  redGreenColorblindCheckbox.addEventListener('change', () => {
+    redGreenColorblindEnabled = redGreenColorblindCheckbox.checked;
+    redGreenColorblindStatus.textContent = 'Saving Red-Green Colorblind setting...';
+    render();
+    saveRedGreenColorblind();
   });
 
   closeBtn.addEventListener('click', () => {
@@ -322,28 +797,47 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      // Shortcut to reopen when closed: Alt + S
-      if (e.altKey && e.code === 'KeyS') {
-        e.preventDefault();
-        e.stopPropagation();
-        state.isVisible ? hideContainer() : showContainer();
+      if (keyBindingCaptureDirection !== null) {
+        captureKeyBinding(e);
         return;
       }
 
+      // Shortcut to reopen when closed: Alt + S
+      if (!state.isVisible && e.altKey && e.code === 'KeyS') {
+        e.preventDefault();
+        e.stopPropagation();
+        showContainer();
+        return;
+      }
 
       if (!state.isVisible) return;
 
-      const dir = window.SnakeEngine.keyToDirection(e.key);
-      const isPauseKey = e.code === 'KeyP' || e.code === 'Escape';
+      // Keep the existing Alt + S shortcut available independently of movement bindings.
+      if (e.altKey && e.code === 'KeyS') {
+        e.preventDefault();
+        e.stopPropagation();
+        hideContainer();
+        return;
+      }
 
-      if (dir || isPauseKey) {
+      const code = keyboardCode(e);
+      const dir = DIRECTIONS.find((direction) =>
+        keyBindings[direction].some((binding) => binding.code === code)
+      );
+      if (dir) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.gameStatus === 'RUNNING') snake.setDirection(dir);
+        return;
+      }
+
+      const isPauseKey = e.code === 'KeyP' || e.code === 'Escape';
+      if (isPauseKey) {
         e.preventDefault();
         e.stopPropagation();
       }
 
-      if (dir && state.gameStatus === 'RUNNING') {
-        snake.setDirection(dir);
-      } else if (isPauseKey) {
+      if (isPauseKey) {
         if (state.gameStatus === 'RUNNING') {
           pauseGame();
         } else if (state.gameStatus === 'PAUSED') {
@@ -355,6 +849,10 @@
   );
 
   // Boot
+  renderKeyBindings();
+  loadKeyBindings();
+  loadAdaptiveColors();
+  loadRedGreenColorblind();
   render();
   syncUI();
   startLoop();

@@ -3,6 +3,7 @@
   "description": "A snake game right on your webpage!",
   "version": "1.0",
   "manifest_version": 3,
+  "permissions": ["storage"],
   
   "action": {
     "default_popup": "popup/popup.html",
