@@ -117,9 +117,19 @@
   letter-spacing: 0.4px;
 }
 
-#snake-settings-view h3 {
+#snake-settings-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 28px;
+  letter-spacing: 0.3px;
+}
+
+.snake-settings-section-title {
+  align-self: stretch;
+  margin: 4px 0 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #3f3f46;
+  font-size: 15px;
+  text-align: left;
 }
 
 #snake-settings-view {
@@ -132,6 +142,10 @@
 #snake-settings-view h3,
 #snake-settings-view > p {
   text-align: center;
+}
+
+#snake-settings-view .snake-settings-section-title {
+  text-align: left;
 }
 
 #snake-settings-view p {

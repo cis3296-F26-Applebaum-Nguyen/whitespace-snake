@@ -66,7 +66,8 @@
           <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
         </div>
         <div id="snake-settings-view" class="is-hidden">
-          <h3 id="snake-settings-title">Settings</h3>
+          <h2 id="snake-settings-title">Settings</h2>
+          <h3 class="snake-settings-section-title">Keybinds</h3>
           <p>Choose a direction, then press any key to assign it.</p>
           <div id="snake-keybinds">
             <div class="snake-keybind-row">
@@ -88,7 +89,7 @@
           </div>
           <button id="snake-keybind-reset" class="snake-btn snake-btn-secondary" type="button">Restore default keybinds</button>
           <p id="snake-keybind-status" role="status" aria-live="polite">Loading saved key bindings...</p>
-          <h3>Custom colors</h3>
+          <h3 class="snake-settings-section-title">Custom colors</h3>
           <p>These colors apply when Adaptive colors and Red-Green Colorblind are off. The snake's head uses a lighter shade.</p>
           <div class="snake-setting-option">
             <label for="snake-custom-snake-color">Snake</label>
@@ -114,6 +115,7 @@
             <p>Adds a contrasting outline around the snake.</p>
             <p id="snake-adaptive-outline-status" role="status" aria-live="polite">Loading outline setting...</p>
           </div>
+          <h3 class="snake-settings-section-title">Accessibility</h3>
           <div class="snake-setting-option">
             <label for="snake-red-green-colorblind">Red-Green Colorblind</label>
             <input id="snake-red-green-colorblind" type="checkbox" disabled>
