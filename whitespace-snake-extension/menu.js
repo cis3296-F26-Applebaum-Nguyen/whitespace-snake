@@ -842,6 +842,14 @@
     render();
   }
 
+  function openSettingsMenu() {
+    if (state.gameStatus === 'RUNNING') pauseGame();
+    showContainer();
+    overlayMenu.classList.add('is-hidden');
+    settingsView.classList.remove('is-hidden');
+    pauseOverlay.setAttribute('aria-labelledby', 'snake-settings-title');
+  }
+
   function toggleContainer() {
     state.isVisible ? hideContainer() : showContainer();
   }
@@ -1007,9 +1015,7 @@
   });
 
   settingsBtn.addEventListener('click', () => {
-    overlayMenu.classList.add('is-hidden');
-    settingsView.classList.remove('is-hidden');
-    pauseOverlay.setAttribute('aria-labelledby', 'snake-settings-title');
+    openSettingsMenu();
   });
 
   settingsBackBtn.addEventListener('click', () => {
@@ -1078,6 +1084,12 @@
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (message?.type === 'OPEN_SETTINGS') {
+        openSettingsMenu();
+        sendResponse({ ok: true });
+        return;
+      }
+
       if (message?.type === 'PLAY_GAME') {
         showContainer();
         if (state.gameStatus === 'RUNNING') {
