@@ -85,6 +85,21 @@ test("hits() detects squares touching rects and circles", () => {
   assert.strictEqual(OD.hits(obs, 315, 315, 15), false); // inside the bounding box, outside the circle
 });
 
+test("reachableCells() leaves out obstacles and sealed-off pockets", () => {
+  // A wall at x = 30 splits a 75x30 board in two.
+  const wall = [{ type: "rect", x: 30, y: 0, width: 15, height: 30 }];
+  const cells = OD.reachableCells(wall, { width: 75, height: 30 }, 15, { x: 0, y: 0 });
+  assert.deepStrictEqual([...cells].sort(), ["0,0", "0,15", "15,0", "15,15"]);
+});
+
+test("reachableCells() forgives overlaps up to the inset", () => {
+  const board = { width: 45, height: 15 };
+  const reach = (x) =>
+    OD.reachableCells([{ type: "rect", x, y: 0, width: 45 - x, height: 15 }], board, 15, { x: 0, y: 0 }, 5).size;
+  assert.strictEqual(reach(25), 2); // reaches 5px into the second square
+  assert.strictEqual(reach(24), 1); // reaches 6px into it
+});
+
 test("select() requires a board size", () => {
   assert.throws(() => OD.select([], {}), /board/);
 });

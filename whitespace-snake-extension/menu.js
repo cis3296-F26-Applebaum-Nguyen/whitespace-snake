@@ -6,6 +6,11 @@
     return;
   }
 
+  if (typeof window.ObstacleDetector !== 'object') {
+    console.warn('ObstacleDetector not loaded before Menu.js');
+    return;
+  }
+
   const SEGMENT_SIZE = 15;
   const HUD_HEIGHT = 40; // px
 
@@ -57,16 +62,84 @@
   boardSize.width = canvas.width;
   boardSize.height = canvas.height;
 
+  // Obstacles come from the page elements behind the canvas
+  let obstacles = [];
+  let playableCells = null; // "x,y" of every square the snake can reach; built when first needed
+  let obstaclesStale = false; // page moved since the last scan
+  let rescanFrame = null;
+  let appleTimer = null;
+
+  // Obstacles keep the elements' real size, so let the snake graze an edge by this much (px)
+  const EDGE_FORGIVENESS = 5;
+
+  // Squares around the starting snake that must stay free
+  const START_AREA = {
+    x: 0,
+    y: SEGMENT_SIZE * 5,
+    width: SEGMENT_SIZE * 12,
+    height: SEGMENT_SIZE * 3
+  };
+
+  function scanObstacles(keepClear) {
+    obstacles = window.ObstacleDetector.detect({
+      canvas,
+      segmentSize: SEGMENT_SIZE,
+      snap: false,
+      keepClear: [keepClear]
+    });
+    playableCells = null;
+    obstaclesStale = false;
+  }
+
+  function isPlayableCell(x, y) {
+    playableCells ??= window.ObstacleDetector.reachableCells(
+      obstacles, boardSize, SEGMENT_SIZE, snake.getHead(), EDGE_FORGIVENESS
+    );
+    return playableCells.has(`${x},${y}`);
+  }
+
+  // Match the obstacles to the page again mid-game, without dropping one on the snake's head
+  function rescanObstacles() {
+    const head = snake.getHead();
+    const margin = SEGMENT_SIZE * 3;
+    scanObstacles({
+      x: head.x - margin,
+      y: head.y - margin,
+      width: margin * 2 + SEGMENT_SIZE,
+      height: margin * 2 + SEGMENT_SIZE
+    });
+    render();
+
+    // Move a covered apple only once the page settles, so it doesn't jump around mid-scroll
+    clearTimeout(appleTimer);
+    appleTimer = setTimeout(() => {
+      if (apple && isPlayableCell(apple.x, apple.y)) return;
+      apple = snake.spawnApple(boardSize);
+      render();
+    }, 150);
+  }
+
+  // Follow the page every frame while it scrolls or resizes
+  function onPageMoved() {
+    obstaclesStale = true;
+    if (rescanFrame !== null) return;
+    rescanFrame = requestAnimationFrame(() => {
+      rescanFrame = null;
+      // The canvas has no position while hidden; showContainer() rescans instead
+      if (state.isVisible && obstaclesStale) rescanObstacles();
+    });
+  }
+
   const snake = new window.SnakeEngine({
     x: SEGMENT_SIZE * 4,
     y: SEGMENT_SIZE * 6,
     segmentSize: SEGMENT_SIZE,
     initialLength: 4,
     direction: 'right',
-    isPlayable: (x, y, size) =>
-      x >= 0 && y >= 0 && x + size <= canvas.width && y + size <= canvas.height,
+    isPlayable: isPlayableCell,
     getApple: () => apple
   });
+  scanObstacles(START_AREA);
   apple = snake.spawnApple(boardSize);
 
   //Lifecycle & Loop Management
@@ -103,6 +176,7 @@
   
   function respawnGame() {
     snake.reset();
+    scanObstacles(START_AREA);
     apple = snake.spawnApple(boardSize);
     state.tickCount = 0;
     state.gameStatus = 'RUNNING';
@@ -123,6 +197,7 @@
     // Reopening shows the container in its PAUSED state; requires explicit resume
     state.isVisible = true;
     syncUI();
+    if (obstaclesStale) rescanObstacles();
     render();
   }
 
@@ -164,8 +239,37 @@
     }
   }
 
+  // Black outline on the element's edge with a thin white line around it, so it also shows on dark pages
+  function drawObstacles() {
+    const tracePath = (ob, inset) => {
+      ctx.beginPath();
+      if (ob.type === 'circle') {
+        ctx.arc(ob.x, ob.y, ob.radius - inset, 0, Math.PI * 2);
+      } else {
+        ctx.rect(ob.x + inset, ob.y + inset, ob.width - inset * 2, ob.height - inset * 2);
+      }
+    };
+
+    obstacles.forEach((ob) => {
+      tracePath(ob, 0);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+      ctx.fill();
+
+      tracePath(ob, 0);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      tracePath(ob, -2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+  }
+
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawObstacles();
 
     // Draw snake segments (head slightly darker)
     const segments = snake.getSegments();
@@ -181,6 +285,9 @@
   }
 
   //Event Listeners
+  window.addEventListener('scroll', onPageMoved, true);
+  window.addEventListener('resize', onPageMoved);
+
   togglePauseBtn.addEventListener('click', () => {
     if (state.gameStatus === 'OVER') {
       respawnGame();
@@ -198,7 +305,7 @@
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message) => {
       if (message?.type === 'PLAY_GAME') {
-        state.isVisible = true;
+        showContainer();
         if (state.gameStatus === 'OVER') {
           respawnGame();
         } else if (state.gameStatus === 'PAUSED') {
