@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.9.2">
 <title data-rh="true">Whitespace Snake</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://cis3296-F26-Applebaum-Nguyen.github.io/whitespace-snake/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docusaurus_tag" content="default"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docsearch:docusaurus_tag" content="default"><meta data-rh="true" property="og:title" content="Whitespace Snake"><meta data-rh="true" name="description" content="Project documentation"><meta data-rh="true" property="og:description" content="Project documentation"><link data-rh="true" rel="icon" href="/whitespace-snake/img/favicon.ico"><link data-rh="true" rel="canonical" href="https://cis3296-F26-Applebaum-Nguyen.github.io/whitespace-snake/"><link data-rh="true" rel="alternate" href="https://cis3296-F26-Applebaum-Nguyen.github.io/whitespace-snake/" hreflang="en"><link data-rh="true" rel="alternate" href="https://cis3296-F26-Applebaum-Nguyen.github.io/whitespace-snake/" hreflang="x-default"><script data-rh="true">function insertBanner(){var n=document.createElement("div");n.id="__docusaurus-base-url-issue-banner-container";n.innerHTML='\n<div id="__docusaurus-base-url-issue-banner" style="border: thick solid red; background-color: rgb(255, 230, 179); margin: 20px; padding: 20px; font-size: 20px;">\n   <p style="font-weight: bold; font-size: 30px;">Your Docusaurus site did not load properly.</p>\n   <p>A very common reason is a wrong site <a href="https://docusaurus.io/docs/docusaurus.config.js/#baseUrl" style="font-weight: bold;">baseUrl configuration</a>.</p>\n   <p>Current configured baseUrl = <span style="font-weight: bold; color: red;">/whitespace-snake/</span> </p>\n   <p>We suggest trying baseUrl = <span id="__docusaurus-base-url-issue-banner-suggestion-container" style="font-weight: bold; color: green;"></span></p>\n</div>\n',document.body.prepend(n);var e=document.getElementById("__docusaurus-base-url-issue-banner-suggestion-container"),s=window.location.pathname,o="/"===s.substr(-1)?s:s+"/";e.innerHTML=o}document.addEventListener("DOMContentLoaded",function(){void 0===window.docusaurus&&insertBanner()})</script><link rel="stylesheet" href="/whitespace-snake/assets/css/styles.79f7b21c.css">
-<script src="/whitespace-snake/assets/js/runtime~main.9395f4ed.js" defer="defer"></script>
+<script src="/whitespace-snake/assets/js/runtime~main.7fd6c326.js" defer="defer"></script>
 <script src="/whitespace-snake/assets/js/main.10364f05.js" defer="defer"></script>
 </head>
 <body class="navigation-with-keyboard">
@@ -25,12 +25,11 @@
 <li><strong>Game over and respawn:</strong> The game ends when the snake hits itself or the edge of the board. A GAME OVER screen offers a Respawn button.</li>
 <li><strong>Pause and resume:</strong> The user can pause and resume with the on-screen button, the P key, or Esc.</li>
 <li><strong>HUD:</strong> A bar at the top of the board shows the number of moves made and holds the Pause and Close buttons.</li>
-<li><strong>Open and close:</strong> The ✕ button hides the game (and pauses it), and Alt + S shows or hides it from the keyboard.</li>
+<li><strong>Start, pause, and close:</strong> The game starts when the toolbar popup&#x27;s Start button is pressed, not on page load. The ✕ button hides the game (and pauses it), and Alt + S shows or hides it from the keyboard.</li>
 </ul>
 <p>Planned:</p>
 <ul>
 <li><strong>Page-aware board:</strong> Use the page&#x27;s empty space as the playable area, so the snake moves around the content instead of over it. Right now the board is a plain rectangle covering the page.</li>
-<li><strong>Toolbar start button:</strong> Start the game from the extension&#x27;s toolbar popup. The popup is currently a placeholder.</li>
 </ul>
 <h2 id="conceptual-design">Conceptual Design</h2>
 <p>White Space Snake is a Chrome extension (Manifest V3) written in JavaScript, HTML, and CSS. It runs entirely in the browser with no backend.</p>
@@ -38,7 +37,7 @@
 <li><strong>Game engine (<code>scripts/snake-engine.js</code>):</strong> Holds the snake&#x27;s movement rules, queued turns, growth, collision checks, and apple spawning. It knows nothing about the webpage. It asks an <code>isPlayable(x, y, size)</code> function whether a square is free, and a <code>getApple()</code> function where the apple is, so the board can change without touching the engine.</li>
 <li><strong>Game UI (<code>menu.js</code>, <code>style.css</code>):</strong> A content script that builds the fullscreen overlay, HUD, and pause screen, draws the game on an HTML canvas, runs the game loop on a timer, and handles keyboard input. It sizes the canvas to the browser window, snapped to the 15px grid.</li>
 <li><strong>Manifest (<code>manifest.json</code>):</strong> Injects the engine, UI script, and stylesheet into webpages, and registers the toolbar popup and icon.</li>
-<li><strong>Popup (<code>popup/popup.html</code>):</strong> The toolbar button&#x27;s menu, currently a placeholder. <code>menu.js</code> already listens for a <code>PLAY_GAME</code> message so the popup can start the game later.</li>
+<li><strong>Popup (<code>popup/popup.html</code>, <code>popup/popup.js</code>):</strong> Provides a Start button in the toolbar menu and sends the <code>PLAY_GAME</code> message to the active tab.</li>
 <li><strong>Testing:</strong> The engine&#x27;s logic is unit tested with Node&#x27;s built-in test runner (<code>tests/snake-engine.test.js</code>).</li>
 </ul>
 <h2 id="background">Background</h2>
