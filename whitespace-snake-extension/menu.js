@@ -24,6 +24,7 @@
   const DIRECTIONS = ['up', 'down', 'left', 'right'];
   const KEY_BINDINGS_STORAGE_KEY = 'snakeKeyBindings';
   const ADAPTIVE_COLORS_STORAGE_KEY = 'snakeAdaptiveColors';
+  const ADAPTIVE_OUTLINE_STORAGE_KEY = 'snakeAdaptiveOutline';
   const RED_GREEN_COLORBLIND_STORAGE_KEY = 'snakeRedGreenColorblind';
   const DEFAULT_KEY_BINDINGS = {
     up: [{ code: 'ArrowUp', label: 'Arrow Up' }, { code: 'KeyW', label: 'W' }],
@@ -91,6 +92,14 @@
           </div>
           <p>Adapts colors to the page background. With Red-Green Colorblind on, it adjusts brightness while preserving blue and yellow.</p>
           <p id="snake-adaptive-colors-status" role="status" aria-live="polite">Loading color setting...</p>
+          <div id="snake-adaptive-outline-option" class="snake-setting-suboption" hidden>
+            <div class="snake-setting-option">
+              <label for="snake-adaptive-outline">Show snake outline</label>
+              <input id="snake-adaptive-outline" type="checkbox" disabled>
+            </div>
+            <p>Adds a contrasting outline around the snake.</p>
+            <p id="snake-adaptive-outline-status" role="status" aria-live="polite">Loading outline setting...</p>
+          </div>
           <div class="snake-setting-option">
             <label for="snake-red-green-colorblind">Red-Green Colorblind</label>
             <input id="snake-red-green-colorblind" type="checkbox" disabled>
@@ -125,6 +134,9 @@
   const keyBindingStatus = document.getElementById('snake-keybind-status');
   const adaptiveColorsCheckbox = document.getElementById('snake-adaptive-colors');
   const adaptiveColorsStatus = document.getElementById('snake-adaptive-colors-status');
+  const adaptiveOutlineOption = document.getElementById('snake-adaptive-outline-option');
+  const adaptiveOutlineCheckbox = document.getElementById('snake-adaptive-outline');
+  const adaptiveOutlineStatus = document.getElementById('snake-adaptive-outline-status');
   const redGreenColorblindCheckbox = document.getElementById('snake-red-green-colorblind');
   const redGreenColorblindStatus = document.getElementById('snake-red-green-colorblind-status');
   const canvas = document.getElementById('snake-canvas');
@@ -133,6 +145,8 @@
   let keyBindingCaptureDirection = null;
   let keyBindingsLoaded = false;
   let adaptiveColorsEnabled = false;
+  let adaptiveOutlineEnabled = false;
+  let adaptiveOutlineLoaded = false;
   let redGreenColorblindEnabled = false;
 
   function copyDefaultKeyBindings() {
@@ -333,7 +347,60 @@
 
       adaptiveColorsCheckbox.checked = adaptiveColorsEnabled;
       adaptiveColorsCheckbox.disabled = false;
+      updateAdaptiveOutlineSetting();
       render();
+    });
+  }
+
+  function updateAdaptiveOutlineSetting() {
+    adaptiveOutlineOption.hidden = !adaptiveColorsEnabled;
+    adaptiveOutlineCheckbox.checked = adaptiveOutlineEnabled;
+    adaptiveOutlineCheckbox.disabled = !adaptiveOutlineLoaded;
+  }
+
+  function loadAdaptiveOutline() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveOutlineStatus.textContent = 'Storage unavailable; snake outline is off.';
+      adaptiveOutlineLoaded = true;
+      updateAdaptiveOutlineSetting();
+      return;
+    }
+
+    chrome.storage.local.get(ADAPTIVE_OUTLINE_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load snake outline setting:', chrome.runtime.lastError.message);
+        adaptiveOutlineStatus.textContent = 'Could not load saved setting; snake outline is off.';
+      } else {
+        const savedSetting = result[ADAPTIVE_OUTLINE_STORAGE_KEY];
+        if (savedSetting !== undefined && typeof savedSetting !== 'boolean') {
+          console.error('Saved snake outline setting is invalid; snake outline is off.');
+          adaptiveOutlineStatus.textContent = 'Saved setting was invalid; snake outline is off.';
+        } else {
+          adaptiveOutlineEnabled = savedSetting ?? false;
+          adaptiveOutlineStatus.textContent =
+            `Snake outline is ${adaptiveOutlineEnabled ? 'on' : 'off'}.`;
+        }
+      }
+
+      adaptiveOutlineLoaded = true;
+      updateAdaptiveOutlineSetting();
+      render();
+    });
+  }
+
+  function saveAdaptiveOutline() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveOutlineStatus.textContent = 'Could not save setting; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [ADAPTIVE_OUTLINE_STORAGE_KEY]: adaptiveOutlineEnabled }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save snake outline setting:', chrome.runtime.lastError.message);
+        adaptiveOutlineStatus.textContent = 'Could not save snake outline setting.';
+        return;
+      }
+      adaptiveOutlineStatus.textContent = `Snake outline is ${adaptiveOutlineEnabled ? 'on' : 'off'}.`;
     });
   }
 
@@ -778,6 +845,11 @@
     segments.forEach((seg, index) => {
       ctx.fillStyle = index === 0 ? snakeColors.head : snakeColors.body;
       ctx.fillRect(seg.x, seg.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
+      if (adaptiveColorsEnabled && adaptiveOutlineEnabled) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(seg.x - 1, seg.y - 1, SEGMENT_SIZE + 1, SEGMENT_SIZE + 1);
+      }
     });
     if (apple) {
       let appleColors;
@@ -863,8 +935,16 @@
   adaptiveColorsCheckbox.addEventListener('change', () => {
     adaptiveColorsEnabled = adaptiveColorsCheckbox.checked;
     adaptiveColorsStatus.textContent = 'Saving adaptive color setting...';
+    updateAdaptiveOutlineSetting();
     render();
     saveAdaptiveColors();
+  });
+
+  adaptiveOutlineCheckbox.addEventListener('change', () => {
+    adaptiveOutlineEnabled = adaptiveOutlineCheckbox.checked;
+    adaptiveOutlineStatus.textContent = 'Saving snake outline setting...';
+    render();
+    saveAdaptiveOutline();
   });
 
   redGreenColorblindCheckbox.addEventListener('change', () => {
@@ -950,6 +1030,7 @@
   renderKeyBindings();
   loadKeyBindings();
   loadAdaptiveColors();
+  loadAdaptiveOutline();
   loadRedGreenColorblind();
   loadBestScore();
   render();

@@ -156,6 +156,7 @@
 }
 
 #snake-adaptive-colors,
+#snake-adaptive-outline,
 #snake-red-green-colorblind {
   width: 18px;
   height: 18px;
@@ -164,8 +165,15 @@
 }
 
 #snake-adaptive-colors-status,
+#snake-adaptive-outline-status,
 #snake-red-green-colorblind-status {
   font-size: 12px;
+}
+
+.snake-setting-suboption {
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 2px solid #3f3f46;
 }
 
 .snake-keybind-row {
