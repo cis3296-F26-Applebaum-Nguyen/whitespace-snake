@@ -208,3 +208,11 @@
   cursor: wait;
   opacity: 0.6;
 }
+#snake-final-score {
+  margin: 0;
+  font-size: 14px;
+}
+
+#snake-final-score.is-hidden {
+  display: none;
+}
