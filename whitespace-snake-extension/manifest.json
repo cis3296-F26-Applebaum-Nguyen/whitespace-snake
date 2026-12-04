@@ -10,7 +10,7 @@
     "default_icon": "images/white_snake_icon.png"
   },
 
-  "permissions": ["activeTab"],
+"permissions": ["activeTab", "storage"],
   
   "icons": {
     "16": "images/white_snake_icon.png",
