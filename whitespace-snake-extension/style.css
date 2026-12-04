@@ -164,9 +164,21 @@
   accent-color: #4f46e5;
 }
 
+#snake-custom-snake-color,
+#snake-custom-apple-color {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #52525b;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
 #snake-adaptive-colors-status,
 #snake-adaptive-outline-status,
-#snake-red-green-colorblind-status {
+#snake-red-green-colorblind-status,
+#snake-custom-colors-status {
   font-size: 12px;
 }
 

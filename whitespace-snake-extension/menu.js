@@ -26,6 +26,8 @@
   const ADAPTIVE_COLORS_STORAGE_KEY = 'snakeAdaptiveColors';
   const ADAPTIVE_OUTLINE_STORAGE_KEY = 'snakeAdaptiveOutline';
   const RED_GREEN_COLORBLIND_STORAGE_KEY = 'snakeRedGreenColorblind';
+  const CUSTOM_COLORS_STORAGE_KEY = 'snakeCustomColors';
+  const DEFAULT_CUSTOM_COLORS = { snake: '#22c55e', apple: '#ef4444' };
   const DEFAULT_KEY_BINDINGS = {
     up: [{ code: 'ArrowUp', label: 'Arrow Up' }, { code: 'KeyW', label: 'W' }],
     down: [{ code: 'ArrowDown', label: 'Arrow Down' }, { code: 'KeyS', label: 'S' }],
@@ -86,6 +88,18 @@
           </div>
           <button id="snake-keybind-reset" class="snake-btn snake-btn-secondary" type="button">Restore default keybinds</button>
           <p id="snake-keybind-status" role="status" aria-live="polite">Loading saved key bindings...</p>
+          <h3>Custom colors</h3>
+          <p>These colors apply when Adaptive colors and Red-Green Colorblind are off. The snake's head uses a lighter shade.</p>
+          <div class="snake-setting-option">
+            <label for="snake-custom-snake-color">Snake</label>
+            <input id="snake-custom-snake-color" type="color" value="#22c55e" disabled>
+          </div>
+          <div class="snake-setting-option">
+            <label for="snake-custom-apple-color">Apple</label>
+            <input id="snake-custom-apple-color" type="color" value="#ef4444" disabled>
+          </div>
+          <p id="snake-custom-colors-status" role="status" aria-live="polite">Loading custom colors...</p>
+          <button id="snake-custom-colors-reset" class="snake-btn snake-btn-secondary" type="button" disabled>Restore default colors</button>
           <div class="snake-setting-option">
             <label for="snake-adaptive-colors">Adaptive colors</label>
             <input id="snake-adaptive-colors" type="checkbox" disabled>
@@ -139,6 +153,10 @@
   const adaptiveOutlineStatus = document.getElementById('snake-adaptive-outline-status');
   const redGreenColorblindCheckbox = document.getElementById('snake-red-green-colorblind');
   const redGreenColorblindStatus = document.getElementById('snake-red-green-colorblind-status');
+  const customSnakeColorInput = document.getElementById('snake-custom-snake-color');
+  const customAppleColorInput = document.getElementById('snake-custom-apple-color');
+  const customColorsStatus = document.getElementById('snake-custom-colors-status');
+  const restoreCustomColorsBtn = document.getElementById('snake-custom-colors-reset');
   const canvas = document.getElementById('snake-canvas');
   const ctx = canvas.getContext('2d');
   let keyBindings = copyDefaultKeyBindings();
@@ -148,6 +166,8 @@
   let adaptiveOutlineEnabled = false;
   let adaptiveOutlineLoaded = false;
   let redGreenColorblindEnabled = false;
+  let customColors = { ...DEFAULT_CUSTOM_COLORS };
+  let customColorsLoaded = false;
 
   function copyDefaultKeyBindings() {
     return JSON.parse(JSON.stringify(DEFAULT_KEY_BINDINGS));
@@ -224,6 +244,10 @@
 
   function toRgbColor(channels) {
     return `rgb(${channels.join(', ')})`;
+  }
+
+  function hexColorToChannels(color) {
+    return [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16));
   }
 
   function adaptiveSnakePalette() {
@@ -467,6 +491,87 @@
           `Red-Green Colorblind is ${redGreenColorblindEnabled ? 'on' : 'off'}.`;
       }
     );
+  }
+
+  function isValidCustomColor(color) {
+    return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
+  }
+
+  function isValidCustomColors(colors) {
+    return colors && typeof colors === 'object' &&
+      isValidCustomColor(colors.snake) &&
+      isValidCustomColor(colors.apple);
+  }
+
+  function updateCustomColorInputs() {
+    customSnakeColorInput.value = customColors.snake;
+    customAppleColorInput.value = customColors.apple;
+    customSnakeColorInput.disabled = !customColorsLoaded;
+    customAppleColorInput.disabled = !customColorsLoaded;
+    restoreCustomColorsBtn.disabled = !customColorsLoaded;
+  }
+
+  function loadCustomColors() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      customColorsStatus.textContent = 'Storage unavailable; default colors are active.';
+      customColorsLoaded = true;
+      updateCustomColorInputs();
+      return;
+    }
+
+    chrome.storage.local.get(CUSTOM_COLORS_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load custom colors:', chrome.runtime.lastError.message);
+        customColorsStatus.textContent = 'Could not load saved colors; using defaults.';
+      } else {
+        const savedColors = result[CUSTOM_COLORS_STORAGE_KEY];
+        if (savedColors !== undefined && !isValidCustomColors(savedColors)) {
+          console.error('Saved custom colors are invalid; using defaults.');
+          customColorsStatus.textContent = 'Saved colors were invalid; using defaults.';
+        } else {
+          customColors = savedColors ?? { ...DEFAULT_CUSTOM_COLORS };
+          customColorsStatus.textContent = 'Changes are saved automatically.';
+        }
+      }
+
+      customColorsLoaded = true;
+      updateCustomColorInputs();
+      render();
+    });
+  }
+
+  function saveCustomColors(successMessage = 'Changes are saved automatically.') {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      customColorsStatus.textContent = 'Could not save colors; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [CUSTOM_COLORS_STORAGE_KEY]: customColors }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save custom colors:', chrome.runtime.lastError.message);
+        customColorsStatus.textContent = 'Could not save custom colors.';
+        return;
+      }
+      customColorsStatus.textContent = successMessage;
+    });
+  }
+
+  function applyCustomColorChanges() {
+    const updatedColors = {
+      snake: customSnakeColorInput.value,
+      apple: customAppleColorInput.value
+    };
+    if (!isValidCustomColors(updatedColors)) {
+      console.error('Custom color input was invalid; keeping the previous colors.');
+      customColorsStatus.textContent = 'A selected color was invalid; previous colors are active.';
+      updateCustomColorInputs();
+      return;
+    }
+
+    customColors = updatedColors;
+    customColorsStatus.textContent = 'Saving custom colors...';
+    render();
+    saveCustomColors();
   }
 
   function saveKeyBindings(statusMessage) {
@@ -840,7 +945,10 @@
     } else if (redGreenColorblindEnabled) {
       snakeColors = { head: '#60a5fa', body: '#2563eb' };
     } else {
-      snakeColors = { head: '#4ade80', body: '#22c55e' };
+      snakeColors = {
+        head: toRgbColor(mixColors(hexColorToChannels(customColors.snake), [255, 255, 255], 0.18)),
+        body: customColors.snake
+      };
     }
     segments.forEach((seg, index) => {
       ctx.fillStyle = index === 0 ? snakeColors.head : snakeColors.body;
@@ -860,7 +968,7 @@
       } else if (redGreenColorblindEnabled) {
         appleColors = { fill: '#facc15', outline: null };
       } else {
-        appleColors = { fill: '#ef4444', outline: null };
+        appleColors = { fill: customColors.apple, outline: null };
       }
       ctx.fillStyle = appleColors.fill;
       ctx.fillRect(apple.x, apple.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
@@ -954,6 +1062,16 @@
     saveRedGreenColorblind();
   });
 
+  customSnakeColorInput.addEventListener('change', applyCustomColorChanges);
+  customAppleColorInput.addEventListener('change', applyCustomColorChanges);
+  restoreCustomColorsBtn.addEventListener('click', () => {
+    customColors = { ...DEFAULT_CUSTOM_COLORS };
+    updateCustomColorInputs();
+    customColorsStatus.textContent = 'Saving default colors...';
+    render();
+    saveCustomColors('Default colors restored.');
+  });
+
   closeBtn.addEventListener('click', () => {
     hideContainer();
   });
@@ -1032,6 +1150,7 @@
   loadAdaptiveColors();
   loadAdaptiveOutline();
   loadRedGreenColorblind();
+  loadCustomColors();
   loadBestScore();
   render();
   syncUI();
