@@ -216,3 +216,13 @@
 #snake-final-score.is-hidden {
   display: none;
 }
+#snake-leaderboard {
+  margin: 0;
+  padding-left: 20px;
+  text-align: left;
+  font-size: 13px;
+}
+
+#snake-leaderboard.is-hidden {
+  display: none;
+}

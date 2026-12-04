@@ -14,6 +14,8 @@
   const SEGMENT_SIZE = 15;
   const HUD_HEIGHT = 40; // px
   const BEST_SCORE_STORAGE_KEY = 'snakeBestScore';
+  const LEADERBOARD_STORAGE_KEY = 'snakeLeaderboard';
+  const LEADERBOARD_SIZE = 5;
 
   // Difficulty curve: one level every few apples, each level a bit faster, up to a cap
   const BASE_SPEED = 4; // moves per second at level 1
@@ -59,6 +61,7 @@
         <div id="snake-overlay-menu">
           <h3 id="snake-pause-title">White Space Snake</h3>
           <p id="snake-final-score" class="is-hidden"></p>
+          <ol id="snake-leaderboard" class="is-hidden" aria-label="Top scores"></ol>
           <button id="snake-overlay-action-btn" class="snake-btn" type="button">Start Game</button>
           <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
         </div>
@@ -109,6 +112,7 @@
   const bestEl = document.getElementById('snake-best-val');
   const levelEl = document.getElementById('snake-level-val');
   const finalScoreEl = document.getElementById('snake-final-score');
+  const leaderboardEl = document.getElementById('snake-leaderboard');
   const togglePauseBtn = document.getElementById('snake-toggle-pause-btn');
   const closeBtn = document.getElementById('snake-close-btn');
   const pauseOverlay = document.getElementById('snake-pause-overlay');
@@ -134,6 +138,7 @@
   let keyBindingsLoaded = false;
   let adaptiveColorsEnabled = false;
   let redGreenColorblindEnabled = false;
+  let leaderboard = []; // top runs, highest first
 
   function copyDefaultKeyBindings() {
     return JSON.parse(JSON.stringify(DEFAULT_KEY_BINDINGS));
@@ -515,6 +520,61 @@
       }
     });
   }
+
+  // Leaderboard
+  function cleanLeaderboard(saved) {
+    if (!Array.isArray(saved)) return [];
+    return saved
+      .filter((entry) => Number.isInteger(entry?.score) && entry.score > 0 && typeof entry.date === 'string')
+      .sort((a, b) => b.score - a.score)
+      .slice(0, LEADERBOARD_SIZE);
+  }
+
+  function renderLeaderboard() {
+    leaderboardEl.innerHTML = '';
+    leaderboard.forEach((entry) => {
+      const item = document.createElement('li');
+      item.textContent = `${entry.score} apples · ${new Date(entry.date).toLocaleDateString()}`;
+      leaderboardEl.appendChild(item);
+    });
+    leaderboardEl.classList.toggle('is-hidden', state.gameStatus !== 'OVER' || !leaderboard.length);
+  }
+
+  function recordRun(score) {
+    if (score <= 0 || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+
+    // Read right before writing so runs saved by other tabs are kept
+    chrome.storage.local.get(LEADERBOARD_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load leaderboard:', chrome.runtime.lastError.message);
+        return;
+      }
+      leaderboard = cleanLeaderboard([
+        ...cleanLeaderboard(result[LEADERBOARD_STORAGE_KEY]),
+        { score, date: new Date().toISOString() }
+      ]);
+      renderLeaderboard();
+      chrome.storage.local.set({ [LEADERBOARD_STORAGE_KEY]: leaderboard }, () => {
+        if (chrome.runtime.lastError) {
+          console.error('Could not save leaderboard:', chrome.runtime.lastError.message);
+        }
+      });
+    });
+  }
+
+  function loadLeaderboard() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+
+    chrome.storage.local.get(LEADERBOARD_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load leaderboard:', chrome.runtime.lastError.message);
+        return;
+      }
+      leaderboard = cleanLeaderboard(result[LEADERBOARD_STORAGE_KEY]);
+      renderLeaderboard();
+    });
+  }
+  
   //SnakeEngine Setup
   let apple = null;
   
@@ -703,6 +763,7 @@
     finalScoreEl.classList.toggle('is-hidden', !isOver);
     finalScoreEl.textContent = `Apples: ${state.score} · Best: ${state.bestScore}`;
     renderScore();
+    renderLeaderboard();
   }
 
   function handlePrimaryAction() {
@@ -728,6 +789,7 @@
       state.gameStatus = 'OVER';
       stopLoop();
       syncUI();
+      recordRun(state.score);
     }
   }
 
@@ -952,6 +1014,7 @@
   loadAdaptiveColors();
   loadRedGreenColorblind();
   loadBestScore();
+  loadLeaderboard();
   render();
   syncUI();
 })();

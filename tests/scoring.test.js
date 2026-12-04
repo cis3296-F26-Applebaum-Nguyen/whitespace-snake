@@ -22,6 +22,7 @@ function loadGame(saved = {}) {
         classList: { add() {}, remove() {}, toggle() {} },
         addEventListener(type, fn) { this[type] = fn; },
         setAttribute() {},
+        appendChild() {},
         getBoundingClientRect: () => ({ left: 0, top: 0 }),
         getContext: () => new Proxy({}, { get: () => () => {} }),
     });
@@ -138,4 +139,31 @@ test("picks up a higher best from another tab, not a lower one", () => {
     g.otherTabSaves(20);
     g.otherTabSaves(8);
     assert.strictEqual(g.best(), "20");
+});
+
+const board = (g) => Array.from(g.storage.snakeLeaderboard, (e) => e.score);
+
+test("leaderboard keeps the top 5 runs, highest first", () => {
+    const g = loadGame();
+    for (const apples of [2, 6, 1, 4, 5, 3]) {
+        g.start();
+        g.eat(apples);
+        g.die();
+    }
+    assert.deepStrictEqual(board(g), [6, 5, 4, 3, 2]);
+});
+
+test("a run with no apples is not added", () => {
+    const g = loadGame();
+    g.start();
+    g.die();
+    assert.strictEqual(g.storage.snakeLeaderboard, undefined);
+});
+
+test("bad leaderboard data is dropped", () => {
+    const g = loadGame({ snakeLeaderboard: [null, { score: "9" }] });
+    g.start();
+    g.eat();
+    g.die();
+    assert.deepStrictEqual(board(g), [1]);
 });
