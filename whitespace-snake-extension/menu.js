@@ -13,6 +13,14 @@
 
   const SEGMENT_SIZE = 15;
   const HUD_HEIGHT = 40; // px
+  const BEST_SCORE_STORAGE_KEY = 'snakeBestScore';
+
+  // Difficulty curve: one level every few apples, each level a bit faster, up to a cap
+  const BASE_SPEED = 4; // moves per second at level 1
+  const SPEED_PER_LEVEL = 1;
+  const MAX_SPEED = 12;
+  const APPLES_PER_LEVEL = 3;
+
   const DIRECTIONS = ['up', 'down', 'left', 'right'];
   const KEY_BINDINGS_STORAGE_KEY = 'snakeKeyBindings';
   const ADAPTIVE_COLORS_STORAGE_KEY = 'snakeAdaptiveColors';
@@ -28,9 +36,10 @@
   const state = {
     gameStatus: 'START', // 'START' | 'RUNNING' | 'PAUSED' | 'OVER' 
     isVisible: false,
-    tickCount: 0,
+    score: 0,
+    bestScore: 0,
     loopId: null,
-    fps: 4
+    fps: BASE_SPEED,
   };
 
   //Build & Inject DOM
@@ -38,7 +47,7 @@
   root.id = 'snake-ext-root';
   root.innerHTML = `
     <div id="snake-hud">
-      <span>Ticks: <span id="snake-tick-val">0</span></span>
+      <span>Apples: <span id="snake-score-val">0</span> · Best: <span id="snake-best-val">0</span> · Level: <span id="snake-level-val">1</span></span>
       <div class="snake-hud-actions">
         <button id="snake-toggle-pause-btn" class="snake-btn" type="button">Pause</button>
         <button id="snake-close-btn" class="snake-btn snake-btn-close" type="button" aria-label="Close">✕</button>
@@ -49,6 +58,7 @@
       <div id="snake-pause-overlay" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="snake-pause-title">
         <div id="snake-overlay-menu">
           <h3 id="snake-pause-title">White Space Snake</h3>
+          <p id="snake-final-score" class="is-hidden"></p>
           <button id="snake-overlay-action-btn" class="snake-btn" type="button">Start Game</button>
           <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
         </div>
@@ -95,7 +105,10 @@
   document.body.appendChild(root);
 
   // Cache references
-  const tickEl = document.getElementById('snake-tick-val');
+  const scoreEl = document.getElementById('snake-score-val');
+  const bestEl = document.getElementById('snake-best-val');
+  const levelEl = document.getElementById('snake-level-val');
+  const finalScoreEl = document.getElementById('snake-final-score');
   const togglePauseBtn = document.getElementById('snake-toggle-pause-btn');
   const closeBtn = document.getElementById('snake-close-btn');
   const pauseOverlay = document.getElementById('snake-pause-overlay');
@@ -431,6 +444,77 @@
     saveKeyBindings(`Move ${direction} is now ${binding.label}.`);
   }
 
+  // Scoring and difficulty
+  function currentLevel() {
+    return Math.floor(state.score / APPLES_PER_LEVEL) + 1;
+  }
+
+  function speedForLevel(level) {
+    return Math.min(MAX_SPEED, BASE_SPEED + (level - 1) * SPEED_PER_LEVEL);
+  }
+
+  function renderScore() {
+    scoreEl.textContent = state.score;
+    bestEl.textContent = state.bestScore;
+    levelEl.textContent = currentLevel();
+  }
+
+  function resetScore() {
+    state.score = 0;
+    state.fps = speedForLevel(1);
+    renderScore();
+  }
+
+  function addApple() {
+    state.score += 1;
+
+    if (state.score > state.bestScore) {
+      state.bestScore = state.score;
+      saveBestScore();
+    }
+
+    // The interval length is fixed once started, so restart the loop to change speed
+    const speed = speedForLevel(currentLevel());
+    if (speed !== state.fps) {
+      state.fps = speed;
+      stopLoop();
+      startLoop();
+    }
+    renderScore();
+  }
+
+  function applyBestScore(saved) {
+    if (!Number.isInteger(saved) || saved <= state.bestScore) return;
+    state.bestScore = saved;
+    renderScore();
+  }
+
+  function loadBestScore() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+
+    chrome.storage.local.get(BEST_SCORE_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load best score:', chrome.runtime.lastError.message);
+        return;
+      }
+      applyBestScore(result[BEST_SCORE_STORAGE_KEY]);
+    });
+
+    // Every tab runs its own copy of the game, so pick up records set in other tabs
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area === 'local') applyBestScore(changes[BEST_SCORE_STORAGE_KEY]?.newValue);
+    });
+  }
+
+  function saveBestScore() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+
+    chrome.storage.local.set({ [BEST_SCORE_STORAGE_KEY]: state.bestScore }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save best score:', chrome.runtime.lastError.message);
+      }
+    });
+  }
   //SnakeEngine Setup
   let apple = null;
   
@@ -558,9 +642,9 @@
     snake.reset();
     scanObstacles(START_AREA);
     apple = snake.spawnApple(boardSize);
-    state.tickCount = 0;
     state.gameStatus = 'RUNNING';
     stopLoop();
+    resetScore();
     syncUI();
     render();
     startLoop();
@@ -616,7 +700,9 @@
       togglePauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
       overlayActionBtn.textContent = 'Resume';
     }
-    tickEl.textContent = state.tickCount;
+    finalScoreEl.classList.toggle('is-hidden', !isOver);
+    finalScoreEl.textContent = `Apples: ${state.score} · Best: ${state.bestScore}`;
+    renderScore();
   }
 
   function handlePrimaryAction() {
@@ -633,9 +719,10 @@
 
   function tick() {
     const result = snake.tick();
-    if (result.ateApple) apple = snake.spawnApple(boardSize);
-    state.tickCount += 1;
-    tickEl.textContent = state.tickCount;
+    if (result.ateApple) {
+      apple = snake.spawnApple(boardSize);
+      addApple();
+    }
 
     if (!result.alive) {
       state.gameStatus = 'OVER';
@@ -864,6 +951,7 @@
   loadKeyBindings();
   loadAdaptiveColors();
   loadRedGreenColorblind();
+  loadBestScore();
   render();
   syncUI();
 })();
