@@ -26,8 +26,8 @@
 
   //Independent State
   const state = {
-    gameStatus: 'RUNNING', // 'RUNNING' | 'PAUSED' | 'OVER'
-    isVisible: true,
+    gameStatus: 'START', // 'START' | 'RUNNING' | 'PAUSED' | 'OVER' 
+    isVisible: false,
     tickCount: 0,
     loopId: null,
     fps: 4
@@ -48,8 +48,8 @@
       <canvas id="snake-canvas" width="300" height="300"></canvas>
       <div id="snake-pause-overlay" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="snake-pause-title">
         <div id="snake-overlay-menu">
-          <h3 id="snake-pause-title">PAUSED</h3>
-          <button id="snake-overlay-action-btn" class="snake-btn" type="button">Resume</button>
+          <h3 id="snake-pause-title">White Space Snake</h3>
+          <button id="snake-overlay-action-btn" class="snake-btn" type="button">Start Game</button>
           <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
         </div>
         <div id="snake-settings-view" class="is-hidden">
@@ -538,6 +538,7 @@
       state.loopId = null;
     }
   }
+  
 
   function pauseGame() {
     if (state.gameStatus === 'OVER') return;
@@ -570,8 +571,11 @@
     state.isVisible = false;
     keyBindingCaptureDirection = null;
     renderKeyBindings();
+    if(state.gameStatus === 'RUNNING'){
     pauseGame();
-    syncUI();
+    } else {
+      syncUI();
+    }
   }
 
   function showContainer() {
@@ -590,15 +594,20 @@
   function syncUI() {
     root.classList.toggle('is-hidden', !state.isVisible);
 
+    const isStart = state.gameStatus === 'START';
     const isPaused = state.gameStatus === 'PAUSED';
     const isOver = state.gameStatus === 'OVER';
-    const showOverlay = isPaused || isOver;
+    const showOverlay = isStart || isPaused || isOver;
 
     pauseOverlay.classList.toggle('is-hidden', !showOverlay);
     overlayMenu.classList.remove('is-hidden');
     settingsView.classList.add('is-hidden');
 
-    if (isOver) {
+    if (isStart) {
+      pauseTitleEl.textContent = 'White Space Snake';
+      togglePauseBtn.textContent = 'Start Game';
+      overlayActionBtn.textContent = 'Start Game';
+    }else if (isOver) {
       pauseTitleEl.textContent = 'Game Over';
       togglePauseBtn.textContent = 'Respawn';
       overlayActionBtn.textContent = 'Respawn';
@@ -611,7 +620,9 @@
   }
 
   function handlePrimaryAction() {
-    if (state.gameStatus === 'OVER') {
+    if (state.gameStatus === 'START') {
+      respawnGame();
+    }else if (state.gameStatus === 'OVER') {
       respawnGame();
     } else if (state.gameStatus === 'RUNNING') {
       pauseGame();
@@ -706,6 +717,7 @@
   //Event Listeners
   window.addEventListener('scroll', onPageMoved, true);
   window.addEventListener('resize', onPageMoved);
+  
 
   togglePauseBtn.addEventListener('click', () => {
     if (state.gameStatus === 'OVER') {
@@ -718,7 +730,9 @@
   });
 
   overlayActionBtn.addEventListener('click', () => {
-    if (state.gameStatus === 'OVER') {
+    if(state.gameStatus === 'START') {
+        respawnGame();
+    }else if (state.gameStatus === 'OVER') {
       respawnGame();
     } else if (state.gameStatus === 'PAUSED') {
       resumeGame();
@@ -778,18 +792,15 @@
   });
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((message) => {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type === 'PLAY_GAME') {
         showContainer();
-        if (state.gameStatus === 'OVER') {
-          respawnGame();
-        } else if (state.gameStatus === 'PAUSED') {
-          resumeGame();
-        } else {
+        if (state.gameStatus === 'RUNNING') {
           syncUI();
           render();
           startLoop();
         }
+        sendResponse({ ok: true });
       }
     });
   }
@@ -855,5 +866,4 @@
   loadRedGreenColorblind();
   render();
   syncUI();
-  startLoop();
 })();
