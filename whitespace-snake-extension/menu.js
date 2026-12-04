@@ -16,8 +16,8 @@
 
   //Independent State
   const state = {
-    gameStatus: 'RUNNING', // 'RUNNING' | 'PAUSED' | 'OVER'
-    isVisible: true,
+    gameStatus: 'PAUSED', // 'RUNNING' | 'PAUSED' | 'OVER'
+    isVisible: false,
     tickCount: 0,
     loopId: null,
     fps: 4
@@ -303,7 +303,7 @@
   });
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((message) => {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message?.type === 'PLAY_GAME') {
         showContainer();
         if (state.gameStatus === 'OVER') {
@@ -315,6 +315,7 @@
           render();
           startLoop();
         }
+        sendResponse({ ok: true });
       }
     });
   }
@@ -357,5 +358,4 @@
   // Boot
   render();
   syncUI();
-  startLoop();
 })();

@@ -24,12 +24,11 @@ What the current version does:
 - **Game over and respawn:** The game ends when the snake hits itself or the edge of the board. A GAME OVER screen offers a Respawn button.
 - **Pause and resume:** The user can pause and resume with the on-screen button, the P key, or Esc.
 - **HUD:** A bar at the top of the board shows the number of moves made and holds the Pause and Close buttons.
-- **Open and close:** The ✕ button hides the game (and pauses it), and Alt + S shows or hides it from the keyboard.
+- **Start, pause, and close:** The game starts when the toolbar popup's Start button is pressed, not on page load. The ✕ button hides the game (and pauses it), and Alt + S shows or hides it from the keyboard.
 
 Planned:
 
 - **Page-aware board:** Use the page's empty space as the playable area, so the snake moves around the content instead of over it. Right now the board is a plain rectangle covering the page.
-- **Toolbar start button:** Start the game from the extension's toolbar popup. The popup is currently a placeholder.
 
 ## Conceptual Design
 
@@ -38,7 +37,7 @@ White Space Snake is a Chrome extension (Manifest V3) written in JavaScript, HTM
 - **Game engine (`scripts/snake-engine.js`):** Holds the snake's movement rules, queued turns, growth, collision checks, and apple spawning. It knows nothing about the webpage. It asks an `isPlayable(x, y, size)` function whether a square is free, and a `getApple()` function where the apple is, so the board can change without touching the engine.
 - **Game UI (`menu.js`, `style.css`):** A content script that builds the fullscreen overlay, HUD, and pause screen, draws the game on an HTML canvas, runs the game loop on a timer, and handles keyboard input. It sizes the canvas to the browser window, snapped to the 15px grid.
 - **Manifest (`manifest.json`):** Injects the engine, UI script, and stylesheet into webpages, and registers the toolbar popup and icon.
-- **Popup (`popup/popup.html`):** The toolbar button's menu, currently a placeholder. `menu.js` already listens for a `PLAY_GAME` message so the popup can start the game later.
+- **Popup (`popup/popup.html`, `popup/popup.js`):** Provides a Start button in the toolbar menu and sends the `PLAY_GAME` message to the active tab.
 - **Testing:** The engine's logic is unit tested with Node's built-in test runner (`tests/snake-engine.test.js`).
 
 ## Background
