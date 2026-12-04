@@ -3,14 +3,14 @@
   "description": "A snake game right on your webpage!",
   "version": "1.0",
   "manifest_version": 3,
-  "permissions": ["storage"],
+  "permissions": ["activeTab", "storage"],
   
   "action": {
     "default_popup": "popup/popup.html",
     "default_icon": "images/white_snake_icon.png"
   },
 
-"permissions": ["activeTab", "storage"],
+
   
   "icons": {
     "16": "images/white_snake_icon.png",
