@@ -179,9 +179,10 @@
   }
 
   function pageBackgroundColorAt(x, y) {
+    // Board point (x, y) is drawn at (x - scrollX, y - scrollY) on the canvas
     const canvasBounds = canvas.getBoundingClientRect();
-    const viewportX = canvasBounds.left + x + SEGMENT_SIZE / 2;
-    const viewportY = canvasBounds.top + y + SEGMENT_SIZE / 2;
+    const viewportX = canvasBounds.left + (x - window.scrollX) + SEGMENT_SIZE / 2;
+    const viewportY = canvasBounds.top + (y - window.scrollY) + SEGMENT_SIZE / 2;
     const pageElement = document.elementsFromPoint(viewportX, viewportY)
       .find((element) => !element.closest('#snake-ext-root')) || document.body;
     const ancestors = [];
@@ -517,39 +518,108 @@
   }
   //SnakeEngine Setup
   let apple = null;
-  
-  // Fill the viewport, snapped to the segment grid
-  const boardSize = { width: 0, height: 0 };
-  canvas.width = Math.floor(root.clientWidth / SEGMENT_SIZE) * SEGMENT_SIZE;
-  canvas.height = Math.floor((root.clientHeight - HUD_HEIGHT) / SEGMENT_SIZE) * SEGMENT_SIZE;
-  boardSize.width = canvas.width;
-  boardSize.height = canvas.height;
 
-  // Obstacles come from the page elements behind the canvas
+  // The board is the whole page: as wide as the screen and as tall as the page can scroll.
+  // Board coordinates are attached to the page, so the snake, apples and obstacles stay put
+  // on the page, and scrolling only moves the camera (the canvas) over them.
+  // Board point (x, y) is drawn at (x - scrollX, y - scrollY) on the canvas.
+  const boardSize = { width: 0, height: 0 };
+
+  function viewportSize() {
+    return {
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight
+    };
+  }
+
+  // Where the canvas sits on screen: centered below the HUD, as in the CSS (also works while hidden)
+  function canvasOrigin() {
+    const view = viewportSize();
+    return {
+      left: (view.width - canvas.width) / 2,
+      top: HUD_HEIGHT + (view.height - HUD_HEIGHT - canvas.height) / 2
+    };
+  }
+
+  // Canvas fills the screen below the HUD; the board is as tall as every scroll position can show
+  function sizeBoard() {
+    const view = viewportSize();
+    canvas.width = Math.floor(view.width / SEGMENT_SIZE) * SEGMENT_SIZE;
+    canvas.height = Math.floor((view.height - HUD_HEIGHT) / SEGMENT_SIZE) * SEGMENT_SIZE;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - view.height);
+    boardSize.width = canvas.width;
+    boardSize.height = Math.floor((maxScroll + canvas.height) / SEGMENT_SIZE) * SEGMENT_SIZE;
+  }
+  sizeBoard();
+
+  // The part of the board on screen right now
+  function cameraView() {
+    return { x: window.scrollX, y: window.scrollY, width: canvas.width, height: canvas.height };
+  }
+
+  // Obstacles come from the page elements, across the whole page
   let obstacles = [];
   let playableCells = null; // "x,y" of every square the snake can reach; built when first needed
-  let obstaclesStale = false; // page moved since the last scan
-  let rescanFrame = null;
+  let obstaclesStale = false; // page layout changed while the game was hidden
+  let rescanTimer = null;
   let appleTimer = null;
+  let renderFrame = null;
 
   // Obstacles keep the elements' real size, so let the snake graze an edge by this much (px)
   const EDGE_FORGIVENESS = 5;
+  // Most obstacles per screen of page; the total grows with the page's length
+  const OBSTACLES_PER_SCREEN = 40;
+  // Apples appear on screen, or at most this many screens above or below it
+  const APPLE_MARGIN_SCREENS = 0.5;
+
+  // New games start near the top-left of whatever part of the page is on screen
+  function startPosition() {
+    const top = Math.floor(window.scrollY / SEGMENT_SIZE) * SEGMENT_SIZE;
+    const y = Math.min(top + SEGMENT_SIZE * 6, boardSize.height - SEGMENT_SIZE * 2);
+    return { x: SEGMENT_SIZE * 4, y: Math.max(SEGMENT_SIZE, y) };
+  }
 
   // Squares around the starting snake that must stay free
-  const START_AREA = {
-    x: 0,
-    y: SEGMENT_SIZE * 5,
-    width: SEGMENT_SIZE * 12,
-    height: SEGMENT_SIZE * 3
-  };
+  function startArea(start) {
+    return { x: 0, y: start.y - SEGMENT_SIZE, width: SEGMENT_SIZE * 12, height: SEGMENT_SIZE * 3 };
+  }
+
+  // Where the snake is now, plus room around it, so a rescan never drops an obstacle on it
+  function snakeArea() {
+    const pad = SEGMENT_SIZE;
+    const areas = snake.getSegments().map((seg) => ({
+      x: seg.x - pad,
+      y: seg.y - pad,
+      width: SEGMENT_SIZE + pad * 2,
+      height: SEGMENT_SIZE + pad * 2
+    }));
+    const head = snake.getHead();
+    const margin = SEGMENT_SIZE * 3;
+    areas.push({
+      x: head.x - margin,
+      y: head.y - margin,
+      width: margin * 2 + SEGMENT_SIZE,
+      height: margin * 2 + SEGMENT_SIZE
+    });
+    return areas;
+  }
 
   function scanObstacles(keepClear) {
-    obstacles = window.ObstacleDetector.detect({
-      canvas,
-      segmentSize: SEGMENT_SIZE,
-      snap: false,
-      keepClear: [keepClear]
-    });
+    const origin = canvasOrigin();
+    const screens = boardSize.height / canvas.height;
+    obstacles = window.ObstacleDetector.select(
+      window.ObstacleDetector.collect(document, { wholePage: true }),
+      {
+        board: boardSize,
+        // Page element at viewport (vx, vy) is at board (vx + scrollX - left, vy + scrollY - top)
+        offset: { left: origin.left - window.scrollX, top: origin.top - window.scrollY },
+        viewArea: canvas.width * canvas.height,
+        maxCount: Math.ceil(OBSTACLES_PER_SCREEN * screens),
+        segmentSize: SEGMENT_SIZE,
+        snap: false,
+        keepClear
+      }
+    );
     playableCells = null;
     obstaclesStale = false;
   }
@@ -561,49 +631,78 @@
     return playableCells.has(`${x},${y}`);
   }
 
-  // Match the obstacles to the page again mid-game, without dropping one on the snake's head
+  // Random free square on screen or just above/below it; anywhere on the board if none is free
+  function spawnAppleNearView() {
+    const view = cameraView();
+    const margin = Math.round(view.height * APPLE_MARGIN_SCREENS);
+    const top = Math.max(0, Math.floor((view.y - margin) / SEGMENT_SIZE) * SEGMENT_SIZE);
+    const bottom = Math.min(boardSize.height, view.y + view.height + margin);
+    const options = [];
+    for (let y = top; y + SEGMENT_SIZE <= bottom; y += SEGMENT_SIZE) {
+      for (let x = 0; x + SEGMENT_SIZE <= boardSize.width; x += SEGMENT_SIZE) {
+        if (isPlayableCell(x, y) && !snake.hitsBody(x, y)) options.push({ x, y, size: SEGMENT_SIZE });
+      }
+    }
+    if (!options.length) return snake.spawnApple(boardSize);
+    return options[Math.floor(Math.random() * options.length)];
+  }
+
+  // Match the obstacles to the page again after its layout changed, keeping them off the snake
   function rescanObstacles() {
-    const head = snake.getHead();
-    const margin = SEGMENT_SIZE * 3;
-    scanObstacles({
-      x: head.x - margin,
-      y: head.y - margin,
-      width: margin * 2 + SEGMENT_SIZE,
-      height: margin * 2 + SEGMENT_SIZE
-    });
+    sizeBoard();
+    scanObstacles(state.gameStatus === 'START' ? [startArea(startPosition())] : snakeArea());
     render();
 
-    // Move a covered apple only once the page settles, so it doesn't jump around mid-scroll
+    // Move a covered apple only once the page settles, so it doesn't jump around
     clearTimeout(appleTimer);
     appleTimer = setTimeout(() => {
       if (apple && isPlayableCell(apple.x, apple.y)) return;
-      apple = snake.spawnApple(boardSize);
+      apple = spawnAppleNearView();
       render();
     }, 150);
   }
 
-  // Follow the page every frame while it scrolls or resizes
-  function onPageMoved() {
-    obstaclesStale = true;
-    if (rescanFrame !== null) return;
-    rescanFrame = requestAnimationFrame(() => {
-      rescanFrame = null;
-      // The canvas has no position while hidden; showContainer() rescans instead
-      if (state.isVisible && obstaclesStale) rescanObstacles();
+  // Window resized, images finished loading, a panel scrolled: rescan once things settle
+  function onLayoutChanged() {
+    if (!state.isVisible) {
+      obstaclesStale = true; // showContainer() rescans
+      return;
+    }
+    clearTimeout(rescanTimer);
+    rescanTimer = setTimeout(rescanObstacles, 200);
+  }
+
+  // Scrolling the page only moves the camera. Scrolling a panel inside the page moves
+  // the elements in it, so that counts as a layout change.
+  function onScroll(event) {
+    const target = event.target;
+    if (target instanceof Element && target.closest('#snake-ext-root')) return;
+    if (target === document || target === document.documentElement || target === document.body) {
+      if (!state.isVisible || renderFrame !== null) return;
+      renderFrame = requestAnimationFrame(() => {
+        renderFrame = null;
+        render();
+      });
+    } else {
+      onLayoutChanged();
+    }
+  }
+
+  function createSnake(start) {
+    return new window.SnakeEngine({
+      x: start.x,
+      y: start.y,
+      segmentSize: SEGMENT_SIZE,
+      initialLength: 4,
+      direction: 'right',
+      isPlayable: isPlayableCell,
+      getApple: () => apple
     });
   }
 
-  const snake = new window.SnakeEngine({
-    x: SEGMENT_SIZE * 4,
-    y: SEGMENT_SIZE * 6,
-    segmentSize: SEGMENT_SIZE,
-    initialLength: 4,
-    direction: 'right',
-    isPlayable: isPlayableCell,
-    getApple: () => apple
-  });
-  scanObstacles(START_AREA);
-  apple = snake.spawnApple(boardSize);
+  let snake = createSnake(startPosition());
+  scanObstacles([startArea(startPosition())]);
+  apple = spawnAppleNearView();
 
   //Lifecycle & Loop Management
   function startLoop() {
@@ -639,9 +738,12 @@
   }
   
   function respawnGame() {
-    snake.reset();
-    scanObstacles(START_AREA);
-    apple = snake.spawnApple(boardSize);
+    // Start a fresh snake wherever the player has scrolled to
+    sizeBoard();
+    const start = startPosition();
+    snake = createSnake(start);
+    scanObstacles([startArea(start)]);
+    apple = spawnAppleNearView();
     state.gameStatus = 'RUNNING';
     stopLoop();
     resetScore();
@@ -720,7 +822,7 @@
   function tick() {
     const result = snake.tick();
     if (result.ateApple) {
-      apple = snake.spawnApple(boardSize);
+      apple = spawnAppleNearView();
       addApple();
     }
 
@@ -742,7 +844,13 @@
       }
     };
 
+    // Only the obstacles on screen need drawing
+    const view = cameraView();
     obstacles.forEach((ob) => {
+      const top = ob.type === 'circle' ? ob.y - ob.radius : ob.y;
+      const bottom = ob.type === 'circle' ? ob.y + ob.radius : ob.y + ob.height;
+      if (bottom < view.y - 5 || top > view.y + view.height + 5) return;
+
       tracePath(ob, 0);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
       ctx.fill();
@@ -761,6 +869,9 @@
 
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Camera: draw the board shifted by how far the page is scrolled
+    ctx.save();
+    ctx.translate(-window.scrollX, -window.scrollY);
     drawObstacles();
 
     // Draw snake segments (head slightly darker)
@@ -798,12 +909,16 @@
         ctx.strokeRect(apple.x + 1, apple.y + 1, SEGMENT_SIZE - 3, SEGMENT_SIZE - 3);
       }
     }
-
+    ctx.restore();
   }
 
   //Event Listeners
-  window.addEventListener('scroll', onPageMoved, true);
-  window.addEventListener('resize', onPageMoved);
+  window.addEventListener('scroll', onScroll, true);
+  window.addEventListener('resize', onLayoutChanged);
+  // Catches the page growing or shrinking, e.g. images and lazy-loaded sections arriving
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(onLayoutChanged).observe(document.body);
+  }
   
 
   togglePauseBtn.addEventListener('click', () => {

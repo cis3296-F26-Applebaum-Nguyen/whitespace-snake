@@ -14,7 +14,7 @@ function loadGame(saved = {}) {
     const next = { ateApple: false, alive: true };
     let loop = null;
     let onChanged = null;
-
+    
     const element = () => ({
         textContent: "",
         clientWidth: 900,
@@ -25,19 +25,31 @@ function loadGame(saved = {}) {
         getBoundingClientRect: () => ({ left: 0, top: 0 }),
         getContext: () => new Proxy({}, { get: () => () => {} }),
     });
-
+    
     class FakeSnake {
         reset() {}
         getHead() { return { x: 0, y: 0 }; }
         getSegments() { return [{ x: 0, y: 0 }]; }
         spawnApple() { return null; }
+        hitsBody() { return false; }
         tick() { return { ...next }; }
     }
-
+    
     vm.runInNewContext(source, {
         console,
-        window: { addEventListener() {}, SnakeEngine: FakeSnake, ObstacleDetector: { detect: () => [] } },
+        window: {
+            addEventListener() {},
+            scrollX: 0,
+            scrollY: 0,
+            SnakeEngine: FakeSnake,
+            ObstacleDetector: {
+                collect: () => [],
+                select: () => [],
+                reachableCells: () => ({ has: () => true, size: 1 }),
+            },
+        },
         document: {
+            documentElement: { clientWidth: 900, clientHeight: 640, scrollHeight: 640 },
             getElementById: (id) => (id === "snake-ext-root" ? null : (elements[id] ??= element())),
             createElement: element,
             body: { appendChild() {} },
@@ -55,10 +67,10 @@ function loadGame(saved = {}) {
         setInterval: (fn, ms) => (loop = { fn, ms }),
         clearInterval: () => { loop = null; },
     });
-
+    
     const text = (name) => String(elements[`snake-${name}-val`].textContent);
     const step = (result) => { Object.assign(next, { ateApple: false, alive: true }, result); loop.fn(); };
-
+    
     return {
         storage,
         score: () => text("score"),
