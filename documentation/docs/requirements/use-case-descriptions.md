@@ -29,6 +29,42 @@ sidebar_position: 5
 
 **Postconditions:** The best score and leaderboard are saved.
 
+### Use Case: Score points and level up
+
+**Primary actor:** Player
+
+**Goal:** See progress during a run, with a game that gets harder as the player improves.
+
+**User story:** As a player, I want to see how many apples I've eaten and have the game get harder as I improve, so that each run feels like progress and stays challenging.
+
+**Triggering event:** The snake eats an apple.
+
+**Preconditions:** A game is running.
+
+**Normal flow:** The score goes up by one. Every 3 apples the level goes up and the snake gets faster, from 4 up to 12 moves per second. The Apples, Best and Level values on the HUD update. If the score beats the best score, the best score is saved.
+
+**Alternate flows:** Once the speed reaches 12 moves per second, later levels do not make the snake faster. If the player respawns, the score, level and speed reset and the best score is kept.
+
+**Postconditions:** The best score is saved if it was beaten.
+
+### Use Case: Review top scores
+
+**Primary actor:** Player
+
+**Goal:** Compare the latest run with earlier ones.
+
+**User story:** As a player, I want to see my top 5 runs when the game ends, so that I can tell whether I beat my previous scores.
+
+**Triggering event:** The snake hits an obstacle, the board edge or itself.
+
+**Preconditions:** A game is running.
+
+**Normal flow:** The Game Over screen shows the final score and best score. The run is added to the leaderboard, and the top 5 runs are shown highest first with their dates.
+
+**Alternate flows:** A run with no apples is not added. Invalid saved leaderboard entries are dropped.
+
+**Postconditions:** The leaderboard is saved in the browser.
+
 ### Use Case: Change movement keys
 
 **Primary actor:** Player

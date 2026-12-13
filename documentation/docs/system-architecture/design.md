@@ -25,6 +25,17 @@ sidebar_position: 1
 - Apples appear only in squares the snake can reach.
 - The snake can overlap an obstacle edge by up to 5 px.
 
+## Difficulty
+
+| Setting | Value |
+| --- | --- |
+| Starting speed | 4 moves per second |
+| Speed gained per level | 1 |
+| Maximum speed | 12 moves per second |
+| Apples per level | 3 |
+
+The level is the number of apples divided by 3, rounded down, plus 1. The speed is the starting speed plus one per level above 1, up to the maximum. These values are constants at the top of `menu.js`, so the curve can be tuned in one place.
+
 ## Saved data
 
 | Key | Contents |
