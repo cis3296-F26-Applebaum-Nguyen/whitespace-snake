@@ -35,9 +35,13 @@
     segmentSize: 15,
     minSize: null,            // smallest width/height kept (px); defaults to segmentSize
     maxElementFraction: 0.25, // skip any single element larger than this share of the board (layout wrappers)
+    viewArea: null,           // area (px²) maxElementFraction is measured against; defaults to the board's.
+                              // Pass one screen's area when the board is the whole page.
     maxCoverage: 0.35,        // stop adding once obstacles cover this share of the board
     maxCount: 40,             // most obstacles returned
     containedThreshold: 0.8,  // skip a candidate if this share of it is inside an already-chosen obstacle
+    minGap: null,             // smallest space kept between any two obstacles (px); defaults to 2 * segmentSize,
+                              // which always leaves a full grid row/column free, even when obstacles aren't snapped
     circleAspectTolerance: 0.15, // width/height may differ by this much and still count as a circle
     snap: true,               // snap rects outward to the segment grid
     keepClear: [],            // rects (canvas px) that must stay free, e.g. the snake's start area
@@ -52,9 +56,13 @@
    * @returns {Array<{x:number,y:number,width:number,height:number,borderRadius:number,source:string}>}
    *          positions in VIEWPORT pixels
    */
-  function collect(doc = document, { ignoreSelector = "#snake-ext-root" } = {}) {
+  function collect(doc = document, { ignoreSelector = "#snake-ext-root", wholePage = false } = {}) {
     const win = doc.defaultView;
     const out = [];
+    const viewport = { x: 0, y: 0, width: win.innerWidth, height: win.innerHeight };
+    // Whole-page mode looks at elements outside the screen too, so it needs to know which
+    // containers clip their content and which parts of the page are fixed to the screen.
+    const layers = wholePage ? makeLayerInfo(win) : null;
 
     for (const el of doc.querySelectorAll(CANDIDATE_SELECTOR)) {
       if (ignoreSelector && el.closest(ignoreSelector)) continue;
@@ -62,7 +70,8 @@
 
       // Skip off-screen elements before the slower checks, so scanning while scrolling stays fast.
       const r = el.getBoundingClientRect();
-      if (r.bottom <= 0 || r.right <= 0 || r.top >= win.innerHeight || r.left >= win.innerWidth) continue;
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (!wholePage && !intersect({ x: r.left, y: r.top, width: r.width, height: r.height }, viewport)) continue;
 
       const style = win.getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) continue;
@@ -78,8 +87,21 @@
         const tight = intersect({ x: t.left, y: t.top, width: t.width, height: t.height }, rect);
         if (tight) rect = tight;
       }
+
+      if (layers) {
+        // Sticky and fixed parts (headers, chat widgets) move with the screen, not the page.
+        if (isFixedPosition(style) || layers(el.parentElement).fixed) continue;
+        // Cut away anything hidden by a container that clips its content (closed menus, carousels).
+        const clip = layers(el.parentElement).clip;
+        if (clip) rect = intersect(rect, clip);
+        if (!rect) continue;
+      }
       if (rect.width <= 0 || rect.height <= 0) continue;
-      if (!isOnTop(doc, el, rect, ignoreSelector)) continue;
+
+      // On screen we can also check that nothing covers the element. Off screen (whole-page
+      // mode only) the visibility and clipping checks above have to do.
+      const onScreen = intersect(rect, viewport);
+      if (onScreen ? !isOnTop(doc, el, rect, ignoreSelector, layers) : !wholePage) continue;
 
       out.push({
         x: rect.x,
@@ -96,16 +118,55 @@
   /**
    * True if the element is actually what the user sees at the middle of its visible part:
    * not off screen, not covered by something else, not clipped away inside a closed menu.
-   * Elements of the game overlay (ignoreSelector) are looked through.
+   * Elements of the game overlay (ignoreSelector) are looked through. With `layers`
+   * (whole-page mode), fixed and sticky parts of the page are looked through too, since
+   * they only cover the element at the current scroll position.
    */
-  function isOnTop(doc, el, rect, ignoreSelector) {
+  function isOnTop(doc, el, rect, ignoreSelector, layers = null) {
     const win = doc.defaultView;
     const visible = intersect(rect, { x: 0, y: 0, width: win.innerWidth, height: win.innerHeight });
     if (!visible) return false;
     const cx = visible.x + visible.width / 2;
     const cy = visible.y + visible.height / 2;
-    const top = doc.elementsFromPoint(cx, cy).find((e) => !(ignoreSelector && e.closest(ignoreSelector)));
+    const top = doc.elementsFromPoint(cx, cy).find((e) =>
+      !(ignoreSelector && e.closest(ignoreSelector)) &&
+      !(layers && (layers(e).fixed || isFixedPosition(win.getComputedStyle(e))))
+    );
     return !!top && (top === el || el.contains(top));
+  }
+
+  function isFixedPosition(style) {
+    return style.position === "fixed" || style.position === "sticky";
+  }
+
+  /**
+   * For each element (memoized for one scan): whether it sits inside a fixed/sticky part of the
+   * page, and the area its clipping containers (overflow other than visible) leave visible.
+   */
+  function makeLayerInfo(win) {
+    const doc = win.document;
+    const memo = new Map();
+    const NONE = { fixed: false, clip: null };
+    const EMPTY = { x: 0, y: 0, width: 0, height: 0 };
+    const info = (el) => {
+      if (!el || el.nodeType !== 1 || el === doc.documentElement) return NONE;
+      let v = memo.get(el);
+      if (v) return v;
+      const parent = info(el.parentElement);
+      const style = win.getComputedStyle(el);
+      const fixed = parent.fixed || isFixedPosition(style);
+      let clip = parent.clip;
+      // <body> usually passes its overflow on to the page itself, so it never clips here.
+      if (!fixed && el !== doc.body && (style.overflowX !== "visible" || style.overflowY !== "visible")) {
+        const r = el.getBoundingClientRect();
+        const own = { x: r.left, y: r.top, width: r.width, height: r.height };
+        clip = clip ? intersect(clip, own) || EMPTY : own;
+      }
+      v = { fixed, clip };
+      memo.set(el, v);
+      return v;
+    };
+    return info;
   }
 
   function parseRadius(value, minSide) {
@@ -131,6 +192,8 @@
     const offset = o.offset ?? { left: 0, top: 0 };
     const minSize = o.minSize ?? o.segmentSize;
     const boardArea = o.board.width * o.board.height;
+    // "Too big" is judged against one screen, so a page-sized board doesn't let huge wrappers through.
+    const sizeLimitArea = o.viewArea ?? boardArea;
 
     // Convert to canvas coordinates and clip to the board.
     const boxes = [];
@@ -140,7 +203,7 @@
         o.board
       );
       if (!box || box.width < minSize || box.height < minSize) continue;
-      if (box.width * box.height > o.maxElementFraction * boardArea) continue;
+      if (box.width * box.height > o.maxElementFraction * sizeLimitArea) continue;
       boxes.push({ ...box, borderRadius: c.borderRadius ?? 0, source: c.source ?? "unknown" });
     }
 
@@ -148,26 +211,67 @@
     // (e.g. the icon inside a button), so each object on screen appears once.
     boxes.sort((a, b) => area(b) - area(a));
     const shapes = [];
+    const kept = makeIndex(); // only compare with shapes nearby: pages can have thousands
     for (const box of boxes) {
       const shape = toShape(box, o);
       const b = boundsOf(shape);
       if (o.keepClear.some((k) => rectsOverlap(b, k))) continue;
-      if (shapes.some((s) => overlapArea(b, boundsOf(s)) >= o.containedThreshold * area(b))) continue;
+      if (kept.some(b, (s) => overlapArea(b, boundsOf(s)) >= o.containedThreshold * area(b))) continue;
       shapes.push(shape);
+      kept.add(shape, b);
     }
 
     // Pass 2: spend the budget on images and controls before text, then biggest first.
+    // Anything closer than minGap to an obstacle already chosen is dropped, so obstacles
+    // stay separate and the snake can always fit between them.
     shapes.sort((a, b) => priority(a.source) - priority(b.source) || area(boundsOf(b)) - area(boundsOf(a)));
+    const minGap = o.minGap ?? o.segmentSize * 2;
     const chosen = [];
+    const picked = makeIndex();
     let covered = 0;
     for (const shape of shapes) {
       if (chosen.length >= o.maxCount) break;
-      const a = area(boundsOf(shape));
+      const b = boundsOf(shape);
+      const around = { x: b.x - minGap, y: b.y - minGap, width: b.width + minGap * 2, height: b.height + minGap * 2 };
+      if (picked.some(around, (c) => gapBetween(shape, c) < minGap)) continue;
+      const a = area(b);
       if (covered + a > o.maxCoverage * boardArea) continue;
       chosen.push(shape);
+      picked.add(shape, b);
       covered += a;
     }
     return chosen;
+  }
+
+  /**
+   * Shapes filed by area, so "is anything near this rect...?" only looks at shapes close by
+   * instead of all of them.
+   */
+  function makeIndex(cellSize = 256) {
+    const buckets = new Map();
+    const eachKey = (r, fn) => {
+      const x1 = Math.floor((r.x + r.width) / cellSize);
+      const y1 = Math.floor((r.y + r.height) / cellSize);
+      for (let gx = Math.floor(r.x / cellSize); gx <= x1; gx++) {
+        for (let gy = Math.floor(r.y / cellSize); gy <= y1; gy++) {
+          if (fn(`${gx},${gy}`)) return true;
+        }
+      }
+      return false;
+    };
+    return {
+      add(shape, bounds) {
+        eachKey(bounds, (key) => {
+          let bucket = buckets.get(key);
+          if (!bucket) buckets.set(key, (bucket = []));
+          bucket.push(shape);
+        });
+      },
+      /** True if `test` passes for any shape filed in the cells that `rect` touches. */
+      some(rect, test) {
+        return eachKey(rect, (key) => (buckets.get(key) || []).some(test));
+      },
+    };
   }
 
   const PRIORITY = {
@@ -232,20 +336,107 @@
    * Pockets sealed off by obstacles are left out, so apples never spawn in them.
    * `inset` forgives small overlaps: a square only counts as blocked when an obstacle
    * reaches more than `inset` px into it. Useful when obstacles aren't snapped to the grid.
-   * @returns {Set<string>} keys of the form "x,y" (top-left corner, canvas px)
+   * @returns {{has(key: string): boolean, size: number}} iterable set of "x,y" keys (top-left corner, canvas px)
    */
   function reachableCells(obstacles, board, size, start, inset = 0) {
-    const cells = new Set();
-    const queue = [start];
-    while (queue.length) {
-      const { x, y } = queue.pop();
-      const key = `${x},${y}`;
-      if (x < 0 || y < 0 || x + size > board.width || y + size > board.height) continue;
-      if (cells.has(key) || hits(obstacles, x + inset, y + inset, size - inset * 2)) continue;
-      cells.add(key);
-      queue.push({ x: x + size, y }, { x: x - size, y }, { x, y: y + size }, { x, y: y - size });
+    // The grid lines up with `start`, so cells sit at start.x + k*size (k may be negative).
+    const ox = ((start.x % size) + size) % size;
+    const oy = ((start.y % size) + size) % size;
+    const cols = Math.max(0, Math.floor((board.width - ox) / size));
+    const rows = Math.max(0, Math.floor((board.height - oy) / size));
+    const seen = new Uint8Array(cols * rows); // 1 = reachable
+    const cells = makeCellSet(seen, cols, rows, size, ox, oy);
+    const sc = Math.round((start.x - ox) / size);
+    const sr = Math.round((start.y - oy) / size);
+    if (sc < 0 || sr < 0 || sc >= cols || sr >= rows) return cells;
+
+    // Mark blocked cells once per obstacle, only around that obstacle. Checking every cell
+    // against every obstacle is far too slow when the board is a whole page.
+    const blocked = new Uint8Array(cols * rows);
+    const inner = size - inset * 2;
+    for (const ob of obstacles) {
+      const b = boundsOf(ob);
+      const c0 = Math.max(0, Math.floor((b.x - ox) / size) - 1);
+      const c1 = Math.min(cols - 1, Math.floor((b.x + b.width - ox) / size));
+      const r0 = Math.max(0, Math.floor((b.y - oy) / size) - 1);
+      const r1 = Math.min(rows - 1, Math.floor((b.y + b.height - oy) / size));
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const i = r * cols + c;
+          if (!blocked[i] && hits([ob], ox + c * size + inset, oy + r * size + inset, inner)) blocked[i] = 1;
+        }
+      }
+    }
+
+    // Flood fill from the start cell.
+    const queue = new Int32Array(cols * rows);
+    let head = 0;
+    let tail = 0;
+    const first = sr * cols + sc;
+    if (blocked[first]) return cells;
+    seen[first] = 1;
+    queue[tail++] = first;
+    while (head < tail) {
+      const i = queue[head++];
+      const c = i % cols;
+      const r = (i - c) / cols;
+      cells.size++;
+      if (c > 0) visit(i - 1);
+      if (c < cols - 1) visit(i + 1);
+      if (r > 0) visit(i - cols);
+      if (r < rows - 1) visit(i + cols);
     }
     return cells;
+
+    function visit(j) {
+      if (seen[j] || blocked[j]) return;
+      seen[j] = 1;
+      queue[tail++] = j;
+    }
+  }
+
+  /**
+   * Read-only set of "x,y" keys backed by a grid of flags, so a page-sized board doesn't
+   * need hundreds of thousands of strings. Supports has(), size and iteration like a Set.
+   */
+  function makeCellSet(flags, cols, rows, size, ox, oy) {
+    return {
+      size: 0,
+      has(key) {
+        const comma = key.indexOf(",");
+        const x = Number(key.slice(0, comma));
+        const y = Number(key.slice(comma + 1));
+        const c = (x - ox) / size;
+        const r = (y - oy) / size;
+        if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || r < 0 || c >= cols || r >= rows) return false;
+        return flags[r * cols + c] === 1;
+      },
+      *[Symbol.iterator]() {
+        for (let i = 0; i < flags.length; i++) {
+          if (flags[i]) yield `${ox + (i % cols) * size},${oy + Math.floor(i / cols) * size}`;
+        }
+      },
+    };
+  }
+
+  /**
+   * Shortest distance between the outlines of two obstacles (0 if they touch or overlap).
+   * Circles use their round edge, so a circle next to a rectangle's corner isn't counted as close.
+   */
+  function gapBetween(a, b) {
+    if (a.type === "circle" && b.type === "circle") {
+      return Math.max(0, Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius);
+    }
+    if (a.type === "circle" || b.type === "circle") {
+      const circle = a.type === "circle" ? a : b;
+      const rect = a.type === "circle" ? b : a;
+      const nx = clamp(circle.x, rect.x, rect.x + rect.width);
+      const ny = clamp(circle.y, rect.y, rect.y + rect.height);
+      return Math.max(0, Math.hypot(circle.x - nx, circle.y - ny) - circle.radius);
+    }
+    const dx = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
+    const dy = Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height));
+    return Math.hypot(dx, dy);
   }
 
   function boundsOf(s) {

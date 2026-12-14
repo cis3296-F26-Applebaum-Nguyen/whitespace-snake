@@ -117,9 +117,19 @@
   letter-spacing: 0.4px;
 }
 
-#snake-settings-view h3 {
+#snake-settings-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 28px;
+  letter-spacing: 0.3px;
+}
+
+.snake-settings-section-title {
+  align-self: stretch;
+  margin: 4px 0 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #3f3f46;
+  font-size: 15px;
+  text-align: left;
 }
 
 #snake-settings-view {
@@ -132,6 +142,10 @@
 #snake-settings-view h3,
 #snake-settings-view > p {
   text-align: center;
+}
+
+#snake-settings-view .snake-settings-section-title {
+  text-align: left;
 }
 
 #snake-settings-view p {
@@ -156,6 +170,7 @@
 }
 
 #snake-adaptive-colors,
+#snake-adaptive-outline,
 #snake-red-green-colorblind {
   width: 18px;
   height: 18px;
@@ -163,9 +178,28 @@
   accent-color: #4f46e5;
 }
 
+#snake-custom-snake-color,
+#snake-custom-apple-color {
+  width: 44px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #52525b;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
 #snake-adaptive-colors-status,
-#snake-red-green-colorblind-status {
+#snake-adaptive-outline-status,
+#snake-red-green-colorblind-status,
+#snake-custom-colors-status {
   font-size: 12px;
+}
+
+.snake-setting-suboption {
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 2px solid #3f3f46;
 }
 
 .snake-keybind-row {

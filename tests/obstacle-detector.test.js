@@ -45,9 +45,46 @@ test("keeps the outer element when one is nested inside another", () => {
   assert.deepStrictEqual(obs.map((o) => o.source), ["button"]);
 });
 
-test("keeps elements that only partly overlap", () => {
-  const obs = OD.select([el(100, 100, 60, 60), el(140, 100, 60, 60)], base);
+test("keeps partly overlapping elements when minGap is 0", () => {
+  const obs = OD.select([el(100, 100, 60, 60), el(140, 100, 60, 60)], { ...base, minGap: 0 });
   assert.strictEqual(obs.length, 2);
+});
+
+test("drops obstacles that overlap or sit too close to a chosen one", () => {
+  const h1 = el(100, 100, 200, 30, "h1");
+  const p = el(100, 140, 200, 60, "p");    // 10 px below the heading
+  const far = el(100, 260, 200, 60, "p");  // 130 px below the heading
+  const obs = OD.select([p, h1, far], base);
+  assert.deepStrictEqual(obs.map((o) => [o.source, o.y]), [["h1", 100], ["p", 260]]);
+});
+
+test("the higher-priority obstacle wins when two are too close", () => {
+  const p = el(100, 100, 300, 100, "p");
+  const img = el(410, 100, 60, 60, "img"); // 10 px right of the bigger paragraph
+  assert.deepStrictEqual(OD.select([p, img], base).map((o) => o.source), ["img"]);
+});
+
+test("minGap defaults to two segments and gaps of exactly minGap are kept", () => {
+  const pair = (gap) => OD.select([el(100, 100, 60, 60), el(160 + gap, 100, 60, 60)], base).length;
+  assert.strictEqual(pair(30), 2);
+  assert.strictEqual(pair(29), 1);
+  assert.strictEqual(OD.select([el(100, 100, 60, 60), el(170, 100, 60, 60)], { ...base, minGap: 10 }).length, 2);
+});
+
+test("gaps are measured diagonally between corners", () => {
+  // corners 21 px apart on each axis -> about 29.7 px diagonally: too close
+  const near = OD.select([el(100, 100, 60, 60), el(181, 181, 60, 60)], base);
+  // 22 px on each axis -> about 31.1 px: far enough
+  const ok = OD.select([el(100, 100, 60, 60), el(182, 182, 60, 60)], base);
+  assert.deepStrictEqual([near.length, ok.length], [1, 2]);
+});
+
+test("circles use their round edge when measuring gaps", () => {
+  const button = el(100, 100, 60, 60, "button", 30); // circle centered at (130, 130), r = 30
+  // Square near the circle's lower-right: only about 23 px from the circle's bounding box,
+  // but about 35 px from its round edge, so it's far enough
+  const obs = OD.select([button, el(176, 176, 40, 40, "img")], base);
+  assert.deepStrictEqual(obs.map((o) => o.type).sort(), ["circle", "rect"]);
 });
 
 test("spends the budget on images and controls before text", () => {
@@ -98,6 +135,54 @@ test("reachableCells() forgives overlaps up to the inset", () => {
     OD.reachableCells([{ type: "rect", x, y: 0, width: 45 - x, height: 15 }], board, 15, { x: 0, y: 0 }, 5).size;
   assert.strictEqual(reach(25), 2); // reaches 5px into the second square
   assert.strictEqual(reach(24), 1); // reaches 6px into it
+});
+
+test("reachableCells() matches the simple search on random boards", () => {
+  // The original, slow version: check every cell against every obstacle.
+  const slow = (obstacles, board, size, start, inset) => {
+    const cells = new Set();
+    const queue = [start];
+    while (queue.length) {
+      const { x, y } = queue.pop();
+      const key = `${x},${y}`;
+      if (x < 0 || y < 0 || x + size > board.width || y + size > board.height) continue;
+      if (cells.has(key) || OD.hits(obstacles, x + inset, y + inset, size - inset * 2)) continue;
+      cells.add(key);
+      queue.push({ x: x + size, y }, { x: x - size, y }, { x, y: y + size }, { x, y: y - size });
+    }
+    return cells;
+  };
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let run = 0; run < 300; run++) {
+    const board = { width: 90 + Math.floor(rand() * 200), height: 90 + Math.floor(rand() * 200) };
+    const obstacles = Array.from({ length: Math.floor(rand() * 8) }, () =>
+      rand() < 0.3
+        ? { type: "circle", x: rand() * board.width, y: rand() * board.height, radius: 5 + rand() * 30 }
+        : { type: "rect", x: rand() * board.width, y: rand() * board.height, width: 5 + rand() * 80, height: 5 + rand() * 80 }
+    );
+    const start = { x: 15 * Math.floor(rand() * 4) + (run % 3) * 4, y: 15 * Math.floor(rand() * 4) };
+    const inset = run % 2 ? 5 : 0;
+    const fast = OD.reachableCells(obstacles, board, 15, start, inset);
+    assert.deepStrictEqual([...fast].sort(), [...slow(obstacles, board, 15, start, inset)].sort(), `run ${run}`);
+  }
+});
+
+test("reachableCells() is fast on a page-sized board", () => {
+  const board = { width: 1500, height: 30000 }; // 100 x 2000 cells
+  const obstacles = Array.from({ length: 1500 }, (_, i) =>
+    ({ type: "rect", x: (i * 97) % 1400, y: i * 20, width: 60, height: 30 }));
+  const t0 = Date.now();
+  const cells = OD.reachableCells(obstacles, board, 15, { x: 1485, y: 0 }, 5); // right edge is always free
+  assert.ok(cells.size > 150000);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});
+
+test("viewArea makes the size limit per screen instead of per board", () => {
+  const tallBoard = { width: 600, height: 6000 };
+  const big = el(0, 1000, 500, 300, "figure"); // 150000 px²: 4% of the board, 56% of a 600x450 screen
+  assert.strictEqual(OD.select([big], { ...base, board: tallBoard }).length, 1);
+  assert.strictEqual(OD.select([big], { ...base, board: tallBoard, viewArea: 600 * 450 }).length, 0);
 });
 
 test("select() requires a board size", () => {

@@ -26,7 +26,10 @@
   const DIRECTIONS = ['up', 'down', 'left', 'right'];
   const KEY_BINDINGS_STORAGE_KEY = 'snakeKeyBindings';
   const ADAPTIVE_COLORS_STORAGE_KEY = 'snakeAdaptiveColors';
+  const ADAPTIVE_OUTLINE_STORAGE_KEY = 'snakeAdaptiveOutline';
   const RED_GREEN_COLORBLIND_STORAGE_KEY = 'snakeRedGreenColorblind';
+  const CUSTOM_COLORS_STORAGE_KEY = 'snakeCustomColors';
+  const DEFAULT_CUSTOM_COLORS = { snake: '#22c55e', apple: '#ef4444' };
   const DEFAULT_KEY_BINDINGS = {
     up: [{ code: 'ArrowUp', label: 'Arrow Up' }, { code: 'KeyW', label: 'W' }],
     down: [{ code: 'ArrowDown', label: 'Arrow Down' }, { code: 'KeyS', label: 'S' }],
@@ -66,7 +69,8 @@
           <button id="snake-settings-btn" class="snake-btn snake-btn-secondary" type="button">Settings</button>
         </div>
         <div id="snake-settings-view" class="is-hidden">
-          <h3 id="snake-settings-title">Settings</h3>
+          <h2 id="snake-settings-title">Settings</h2>
+          <h3 class="snake-settings-section-title">Keybinds</h3>
           <p>Choose a direction, then press any key to assign it.</p>
           <div id="snake-keybinds">
             <div class="snake-keybind-row">
@@ -88,12 +92,33 @@
           </div>
           <button id="snake-keybind-reset" class="snake-btn snake-btn-secondary" type="button">Restore default keybinds</button>
           <p id="snake-keybind-status" role="status" aria-live="polite">Loading saved key bindings...</p>
+          <h3 class="snake-settings-section-title">Custom colors</h3>
+          <p>These colors apply when Adaptive colors and Red-Green Colorblind are off. The snake's head uses a lighter shade.</p>
+          <div class="snake-setting-option">
+            <label for="snake-custom-snake-color">Snake</label>
+            <input id="snake-custom-snake-color" type="color" value="#22c55e" disabled>
+          </div>
+          <div class="snake-setting-option">
+            <label for="snake-custom-apple-color">Apple</label>
+            <input id="snake-custom-apple-color" type="color" value="#ef4444" disabled>
+          </div>
+          <p id="snake-custom-colors-status" role="status" aria-live="polite">Loading custom colors...</p>
+          <button id="snake-custom-colors-reset" class="snake-btn snake-btn-secondary" type="button" disabled>Restore default colors</button>
           <div class="snake-setting-option">
             <label for="snake-adaptive-colors">Adaptive colors</label>
             <input id="snake-adaptive-colors" type="checkbox" disabled>
           </div>
           <p>Adapts colors to the page background. With Red-Green Colorblind on, it adjusts brightness while preserving blue and yellow.</p>
           <p id="snake-adaptive-colors-status" role="status" aria-live="polite">Loading color setting...</p>
+          <div id="snake-adaptive-outline-option" class="snake-setting-suboption" hidden>
+            <div class="snake-setting-option">
+              <label for="snake-adaptive-outline">Show snake outline</label>
+              <input id="snake-adaptive-outline" type="checkbox" disabled>
+            </div>
+            <p>Adds a contrasting outline around the snake.</p>
+            <p id="snake-adaptive-outline-status" role="status" aria-live="polite">Loading outline setting...</p>
+          </div>
+          <h3 class="snake-settings-section-title">Accessibility</h3>
           <div class="snake-setting-option">
             <label for="snake-red-green-colorblind">Red-Green Colorblind</label>
             <input id="snake-red-green-colorblind" type="checkbox" disabled>
@@ -129,16 +154,27 @@
   const keyBindingStatus = document.getElementById('snake-keybind-status');
   const adaptiveColorsCheckbox = document.getElementById('snake-adaptive-colors');
   const adaptiveColorsStatus = document.getElementById('snake-adaptive-colors-status');
+  const adaptiveOutlineOption = document.getElementById('snake-adaptive-outline-option');
+  const adaptiveOutlineCheckbox = document.getElementById('snake-adaptive-outline');
+  const adaptiveOutlineStatus = document.getElementById('snake-adaptive-outline-status');
   const redGreenColorblindCheckbox = document.getElementById('snake-red-green-colorblind');
   const redGreenColorblindStatus = document.getElementById('snake-red-green-colorblind-status');
+  const customSnakeColorInput = document.getElementById('snake-custom-snake-color');
+  const customAppleColorInput = document.getElementById('snake-custom-apple-color');
+  const customColorsStatus = document.getElementById('snake-custom-colors-status');
+  const restoreCustomColorsBtn = document.getElementById('snake-custom-colors-reset');
   const canvas = document.getElementById('snake-canvas');
   const ctx = canvas.getContext('2d');
   let keyBindings = copyDefaultKeyBindings();
   let keyBindingCaptureDirection = null;
   let keyBindingsLoaded = false;
   let adaptiveColorsEnabled = false;
+  let adaptiveOutlineEnabled = false;
+  let adaptiveOutlineLoaded = false;
   let redGreenColorblindEnabled = false;
   let leaderboard = []; // top runs, highest first
+  let customColors = { ...DEFAULT_CUSTOM_COLORS };
+  let customColorsLoaded = false;
 
   function copyDefaultKeyBindings() {
     return JSON.parse(JSON.stringify(DEFAULT_KEY_BINDINGS));
@@ -184,9 +220,10 @@
   }
 
   function pageBackgroundColorAt(x, y) {
+    // Board point (x, y) is drawn at (x - scrollX, y - scrollY) on the canvas
     const canvasBounds = canvas.getBoundingClientRect();
-    const viewportX = canvasBounds.left + x + SEGMENT_SIZE / 2;
-    const viewportY = canvasBounds.top + y + SEGMENT_SIZE / 2;
+    const viewportX = canvasBounds.left + (x - window.scrollX) + SEGMENT_SIZE / 2;
+    const viewportY = canvasBounds.top + (y - window.scrollY) + SEGMENT_SIZE / 2;
     const pageElement = document.elementsFromPoint(viewportX, viewportY)
       .find((element) => !element.closest('#snake-ext-root')) || document.body;
     const ancestors = [];
@@ -215,6 +252,10 @@
 
   function toRgbColor(channels) {
     return `rgb(${channels.join(', ')})`;
+  }
+
+  function hexColorToChannels(color) {
+    return [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16));
   }
 
   function adaptiveSnakePalette() {
@@ -338,7 +379,60 @@
 
       adaptiveColorsCheckbox.checked = adaptiveColorsEnabled;
       adaptiveColorsCheckbox.disabled = false;
+      updateAdaptiveOutlineSetting();
       render();
+    });
+  }
+
+  function updateAdaptiveOutlineSetting() {
+    adaptiveOutlineOption.hidden = !adaptiveColorsEnabled;
+    adaptiveOutlineCheckbox.checked = adaptiveOutlineEnabled;
+    adaptiveOutlineCheckbox.disabled = !adaptiveOutlineLoaded;
+  }
+
+  function loadAdaptiveOutline() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveOutlineStatus.textContent = 'Storage unavailable; snake outline is off.';
+      adaptiveOutlineLoaded = true;
+      updateAdaptiveOutlineSetting();
+      return;
+    }
+
+    chrome.storage.local.get(ADAPTIVE_OUTLINE_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load snake outline setting:', chrome.runtime.lastError.message);
+        adaptiveOutlineStatus.textContent = 'Could not load saved setting; snake outline is off.';
+      } else {
+        const savedSetting = result[ADAPTIVE_OUTLINE_STORAGE_KEY];
+        if (savedSetting !== undefined && typeof savedSetting !== 'boolean') {
+          console.error('Saved snake outline setting is invalid; snake outline is off.');
+          adaptiveOutlineStatus.textContent = 'Saved setting was invalid; snake outline is off.';
+        } else {
+          adaptiveOutlineEnabled = savedSetting ?? false;
+          adaptiveOutlineStatus.textContent =
+            `Snake outline is ${adaptiveOutlineEnabled ? 'on' : 'off'}.`;
+        }
+      }
+
+      adaptiveOutlineLoaded = true;
+      updateAdaptiveOutlineSetting();
+      render();
+    });
+  }
+
+  function saveAdaptiveOutline() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      adaptiveOutlineStatus.textContent = 'Could not save setting; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [ADAPTIVE_OUTLINE_STORAGE_KEY]: adaptiveOutlineEnabled }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save snake outline setting:', chrome.runtime.lastError.message);
+        adaptiveOutlineStatus.textContent = 'Could not save snake outline setting.';
+        return;
+      }
+      adaptiveOutlineStatus.textContent = `Snake outline is ${adaptiveOutlineEnabled ? 'on' : 'off'}.`;
     });
   }
 
@@ -405,6 +499,87 @@
           `Red-Green Colorblind is ${redGreenColorblindEnabled ? 'on' : 'off'}.`;
       }
     );
+  }
+
+  function isValidCustomColor(color) {
+    return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
+  }
+
+  function isValidCustomColors(colors) {
+    return colors && typeof colors === 'object' &&
+      isValidCustomColor(colors.snake) &&
+      isValidCustomColor(colors.apple);
+  }
+
+  function updateCustomColorInputs() {
+    customSnakeColorInput.value = customColors.snake;
+    customAppleColorInput.value = customColors.apple;
+    customSnakeColorInput.disabled = !customColorsLoaded;
+    customAppleColorInput.disabled = !customColorsLoaded;
+    restoreCustomColorsBtn.disabled = !customColorsLoaded;
+  }
+
+  function loadCustomColors() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      customColorsStatus.textContent = 'Storage unavailable; default colors are active.';
+      customColorsLoaded = true;
+      updateCustomColorInputs();
+      return;
+    }
+
+    chrome.storage.local.get(CUSTOM_COLORS_STORAGE_KEY, (result) => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not load custom colors:', chrome.runtime.lastError.message);
+        customColorsStatus.textContent = 'Could not load saved colors; using defaults.';
+      } else {
+        const savedColors = result[CUSTOM_COLORS_STORAGE_KEY];
+        if (savedColors !== undefined && !isValidCustomColors(savedColors)) {
+          console.error('Saved custom colors are invalid; using defaults.');
+          customColorsStatus.textContent = 'Saved colors were invalid; using defaults.';
+        } else {
+          customColors = savedColors ?? { ...DEFAULT_CUSTOM_COLORS };
+          customColorsStatus.textContent = 'Changes are saved automatically.';
+        }
+      }
+
+      customColorsLoaded = true;
+      updateCustomColorInputs();
+      render();
+    });
+  }
+
+  function saveCustomColors(successMessage = 'Changes are saved automatically.') {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      customColorsStatus.textContent = 'Could not save colors; storage is unavailable.';
+      return;
+    }
+
+    chrome.storage.local.set({ [CUSTOM_COLORS_STORAGE_KEY]: customColors }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Could not save custom colors:', chrome.runtime.lastError.message);
+        customColorsStatus.textContent = 'Could not save custom colors.';
+        return;
+      }
+      customColorsStatus.textContent = successMessage;
+    });
+  }
+
+  function applyCustomColorChanges() {
+    const updatedColors = {
+      snake: customSnakeColorInput.value,
+      apple: customAppleColorInput.value
+    };
+    if (!isValidCustomColors(updatedColors)) {
+      console.error('Custom color input was invalid; keeping the previous colors.');
+      customColorsStatus.textContent = 'A selected color was invalid; previous colors are active.';
+      updateCustomColorInputs();
+      return;
+    }
+
+    customColors = updatedColors;
+    customColorsStatus.textContent = 'Saving custom colors...';
+    render();
+    saveCustomColors();
   }
 
   function saveKeyBindings(statusMessage) {
@@ -577,39 +752,108 @@
   
   //SnakeEngine Setup
   let apple = null;
-  
-  // Fill the viewport, snapped to the segment grid
-  const boardSize = { width: 0, height: 0 };
-  canvas.width = Math.floor(root.clientWidth / SEGMENT_SIZE) * SEGMENT_SIZE;
-  canvas.height = Math.floor((root.clientHeight - HUD_HEIGHT) / SEGMENT_SIZE) * SEGMENT_SIZE;
-  boardSize.width = canvas.width;
-  boardSize.height = canvas.height;
 
-  // Obstacles come from the page elements behind the canvas
+  // The board is the whole page: as wide as the screen and as tall as the page can scroll.
+  // Board coordinates are attached to the page, so the snake, apples and obstacles stay put
+  // on the page, and scrolling only moves the camera (the canvas) over them.
+  // Board point (x, y) is drawn at (x - scrollX, y - scrollY) on the canvas.
+  const boardSize = { width: 0, height: 0 };
+
+  function viewportSize() {
+    return {
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight
+    };
+  }
+
+  // Where the canvas sits on screen: centered below the HUD, as in the CSS (also works while hidden)
+  function canvasOrigin() {
+    const view = viewportSize();
+    return {
+      left: (view.width - canvas.width) / 2,
+      top: HUD_HEIGHT + (view.height - HUD_HEIGHT - canvas.height) / 2
+    };
+  }
+
+  // Canvas fills the screen below the HUD; the board is as tall as every scroll position can show
+  function sizeBoard() {
+    const view = viewportSize();
+    canvas.width = Math.floor(view.width / SEGMENT_SIZE) * SEGMENT_SIZE;
+    canvas.height = Math.floor((view.height - HUD_HEIGHT) / SEGMENT_SIZE) * SEGMENT_SIZE;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - view.height);
+    boardSize.width = canvas.width;
+    boardSize.height = Math.floor((maxScroll + canvas.height) / SEGMENT_SIZE) * SEGMENT_SIZE;
+  }
+  sizeBoard();
+
+  // The part of the board on screen right now
+  function cameraView() {
+    return { x: window.scrollX, y: window.scrollY, width: canvas.width, height: canvas.height };
+  }
+
+  // Obstacles come from the page elements, across the whole page
   let obstacles = [];
   let playableCells = null; // "x,y" of every square the snake can reach; built when first needed
-  let obstaclesStale = false; // page moved since the last scan
-  let rescanFrame = null;
+  let obstaclesStale = false; // page layout changed while the game was hidden
+  let rescanTimer = null;
   let appleTimer = null;
+  let renderFrame = null;
 
   // Obstacles keep the elements' real size, so let the snake graze an edge by this much (px)
   const EDGE_FORGIVENESS = 5;
+  // Most obstacles per screen of page; the total grows with the page's length
+  const OBSTACLES_PER_SCREEN = 40;
+  // Apples appear on screen, or at most this many screens above or below it
+  const APPLE_MARGIN_SCREENS = 0.5;
+
+  // New games start near the top-left of whatever part of the page is on screen
+  function startPosition() {
+    const top = Math.floor(window.scrollY / SEGMENT_SIZE) * SEGMENT_SIZE;
+    const y = Math.min(top + SEGMENT_SIZE * 6, boardSize.height - SEGMENT_SIZE * 2);
+    return { x: SEGMENT_SIZE * 4, y: Math.max(SEGMENT_SIZE, y) };
+  }
 
   // Squares around the starting snake that must stay free
-  const START_AREA = {
-    x: 0,
-    y: SEGMENT_SIZE * 5,
-    width: SEGMENT_SIZE * 12,
-    height: SEGMENT_SIZE * 3
-  };
+  function startArea(start) {
+    return { x: 0, y: start.y - SEGMENT_SIZE, width: SEGMENT_SIZE * 12, height: SEGMENT_SIZE * 3 };
+  }
+
+  // Where the snake is now, plus room around it, so a rescan never drops an obstacle on it
+  function snakeArea() {
+    const pad = SEGMENT_SIZE;
+    const areas = snake.getSegments().map((seg) => ({
+      x: seg.x - pad,
+      y: seg.y - pad,
+      width: SEGMENT_SIZE + pad * 2,
+      height: SEGMENT_SIZE + pad * 2
+    }));
+    const head = snake.getHead();
+    const margin = SEGMENT_SIZE * 3;
+    areas.push({
+      x: head.x - margin,
+      y: head.y - margin,
+      width: margin * 2 + SEGMENT_SIZE,
+      height: margin * 2 + SEGMENT_SIZE
+    });
+    return areas;
+  }
 
   function scanObstacles(keepClear) {
-    obstacles = window.ObstacleDetector.detect({
-      canvas,
-      segmentSize: SEGMENT_SIZE,
-      snap: false,
-      keepClear: [keepClear]
-    });
+    const origin = canvasOrigin();
+    const screens = boardSize.height / canvas.height;
+    obstacles = window.ObstacleDetector.select(
+      window.ObstacleDetector.collect(document, { wholePage: true }),
+      {
+        board: boardSize,
+        // Page element at viewport (vx, vy) is at board (vx + scrollX - left, vy + scrollY - top)
+        offset: { left: origin.left - window.scrollX, top: origin.top - window.scrollY },
+        viewArea: canvas.width * canvas.height,
+        maxCount: Math.ceil(OBSTACLES_PER_SCREEN * screens),
+        segmentSize: SEGMENT_SIZE,
+        snap: false,
+        keepClear
+      }
+    );
     playableCells = null;
     obstaclesStale = false;
   }
@@ -621,49 +865,78 @@
     return playableCells.has(`${x},${y}`);
   }
 
-  // Match the obstacles to the page again mid-game, without dropping one on the snake's head
+  // Random free square on screen or just above/below it; anywhere on the board if none is free
+  function spawnAppleNearView() {
+    const view = cameraView();
+    const margin = Math.round(view.height * APPLE_MARGIN_SCREENS);
+    const top = Math.max(0, Math.floor((view.y - margin) / SEGMENT_SIZE) * SEGMENT_SIZE);
+    const bottom = Math.min(boardSize.height, view.y + view.height + margin);
+    const options = [];
+    for (let y = top; y + SEGMENT_SIZE <= bottom; y += SEGMENT_SIZE) {
+      for (let x = 0; x + SEGMENT_SIZE <= boardSize.width; x += SEGMENT_SIZE) {
+        if (isPlayableCell(x, y) && !snake.hitsBody(x, y)) options.push({ x, y, size: SEGMENT_SIZE });
+      }
+    }
+    if (!options.length) return snake.spawnApple(boardSize);
+    return options[Math.floor(Math.random() * options.length)];
+  }
+
+  // Match the obstacles to the page again after its layout changed, keeping them off the snake
   function rescanObstacles() {
-    const head = snake.getHead();
-    const margin = SEGMENT_SIZE * 3;
-    scanObstacles({
-      x: head.x - margin,
-      y: head.y - margin,
-      width: margin * 2 + SEGMENT_SIZE,
-      height: margin * 2 + SEGMENT_SIZE
-    });
+    sizeBoard();
+    scanObstacles(state.gameStatus === 'START' ? [startArea(startPosition())] : snakeArea());
     render();
 
-    // Move a covered apple only once the page settles, so it doesn't jump around mid-scroll
+    // Move a covered apple only once the page settles, so it doesn't jump around
     clearTimeout(appleTimer);
     appleTimer = setTimeout(() => {
       if (apple && isPlayableCell(apple.x, apple.y)) return;
-      apple = snake.spawnApple(boardSize);
+      apple = spawnAppleNearView();
       render();
     }, 150);
   }
 
-  // Follow the page every frame while it scrolls or resizes
-  function onPageMoved() {
-    obstaclesStale = true;
-    if (rescanFrame !== null) return;
-    rescanFrame = requestAnimationFrame(() => {
-      rescanFrame = null;
-      // The canvas has no position while hidden; showContainer() rescans instead
-      if (state.isVisible && obstaclesStale) rescanObstacles();
+  // Window resized, images finished loading, a panel scrolled: rescan once things settle
+  function onLayoutChanged() {
+    if (!state.isVisible) {
+      obstaclesStale = true; // showContainer() rescans
+      return;
+    }
+    clearTimeout(rescanTimer);
+    rescanTimer = setTimeout(rescanObstacles, 200);
+  }
+
+  // Scrolling the page only moves the camera. Scrolling a panel inside the page moves
+  // the elements in it, so that counts as a layout change.
+  function onScroll(event) {
+    const target = event.target;
+    if (target instanceof Element && target.closest('#snake-ext-root')) return;
+    if (target === document || target === document.documentElement || target === document.body) {
+      if (!state.isVisible || renderFrame !== null) return;
+      renderFrame = requestAnimationFrame(() => {
+        renderFrame = null;
+        render();
+      });
+    } else {
+      onLayoutChanged();
+    }
+  }
+
+  function createSnake(start) {
+    return new window.SnakeEngine({
+      x: start.x,
+      y: start.y,
+      segmentSize: SEGMENT_SIZE,
+      initialLength: 4,
+      direction: 'right',
+      isPlayable: isPlayableCell,
+      getApple: () => apple
     });
   }
 
-  const snake = new window.SnakeEngine({
-    x: SEGMENT_SIZE * 4,
-    y: SEGMENT_SIZE * 6,
-    segmentSize: SEGMENT_SIZE,
-    initialLength: 4,
-    direction: 'right',
-    isPlayable: isPlayableCell,
-    getApple: () => apple
-  });
-  scanObstacles(START_AREA);
-  apple = snake.spawnApple(boardSize);
+  let snake = createSnake(startPosition());
+  scanObstacles([startArea(startPosition())]);
+  apple = spawnAppleNearView();
 
   //Lifecycle & Loop Management
   function startLoop() {
@@ -699,9 +972,12 @@
   }
   
   function respawnGame() {
-    snake.reset();
-    scanObstacles(START_AREA);
-    apple = snake.spawnApple(boardSize);
+    // Start a fresh snake wherever the player has scrolled to
+    sizeBoard();
+    const start = startPosition();
+    snake = createSnake(start);
+    scanObstacles([startArea(start)]);
+    apple = spawnAppleNearView();
     state.gameStatus = 'RUNNING';
     stopLoop();
     resetScore();
@@ -728,6 +1004,14 @@
     syncUI();
     if (obstaclesStale) rescanObstacles();
     render();
+  }
+
+  function openSettingsMenu() {
+    if (state.gameStatus === 'RUNNING') pauseGame();
+    showContainer();
+    overlayMenu.classList.add('is-hidden');
+    settingsView.classList.remove('is-hidden');
+    pauseOverlay.setAttribute('aria-labelledby', 'snake-settings-title');
   }
 
   function toggleContainer() {
@@ -781,7 +1065,7 @@
   function tick() {
     const result = snake.tick();
     if (result.ateApple) {
-      apple = snake.spawnApple(boardSize);
+      apple = spawnAppleNearView();
       addApple();
     }
 
@@ -804,7 +1088,13 @@
       }
     };
 
+    // Only the obstacles on screen need drawing
+    const view = cameraView();
     obstacles.forEach((ob) => {
+      const top = ob.type === 'circle' ? ob.y - ob.radius : ob.y;
+      const bottom = ob.type === 'circle' ? ob.y + ob.radius : ob.y + ob.height;
+      if (bottom < view.y - 5 || top > view.y + view.height + 5) return;
+
       tracePath(ob, 0);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
       ctx.fill();
@@ -823,6 +1113,9 @@
 
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Camera: draw the board shifted by how far the page is scrolled
+    ctx.save();
+    ctx.translate(-window.scrollX, -window.scrollY);
     drawObstacles();
 
     // Draw snake segments (head slightly darker)
@@ -835,11 +1128,19 @@
     } else if (redGreenColorblindEnabled) {
       snakeColors = { head: '#60a5fa', body: '#2563eb' };
     } else {
-      snakeColors = { head: '#4ade80', body: '#22c55e' };
+      snakeColors = {
+        head: toRgbColor(mixColors(hexColorToChannels(customColors.snake), [255, 255, 255], 0.18)),
+        body: customColors.snake
+      };
     }
     segments.forEach((seg, index) => {
       ctx.fillStyle = index === 0 ? snakeColors.head : snakeColors.body;
       ctx.fillRect(seg.x, seg.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
+      if (adaptiveColorsEnabled && adaptiveOutlineEnabled) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(seg.x - 1, seg.y - 1, SEGMENT_SIZE + 1, SEGMENT_SIZE + 1);
+      }
     });
     if (apple) {
       let appleColors;
@@ -850,7 +1151,7 @@
       } else if (redGreenColorblindEnabled) {
         appleColors = { fill: '#facc15', outline: null };
       } else {
-        appleColors = { fill: '#ef4444', outline: null };
+        appleColors = { fill: customColors.apple, outline: null };
       }
       ctx.fillStyle = appleColors.fill;
       ctx.fillRect(apple.x, apple.y, SEGMENT_SIZE - 1, SEGMENT_SIZE - 1);
@@ -860,12 +1161,16 @@
         ctx.strokeRect(apple.x + 1, apple.y + 1, SEGMENT_SIZE - 3, SEGMENT_SIZE - 3);
       }
     }
-
+    ctx.restore();
   }
 
   //Event Listeners
-  window.addEventListener('scroll', onPageMoved, true);
-  window.addEventListener('resize', onPageMoved);
+  window.addEventListener('scroll', onScroll, true);
+  window.addEventListener('resize', onLayoutChanged);
+  // Catches the page growing or shrinking, e.g. images and lazy-loaded sections arriving
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(onLayoutChanged).observe(document.body);
+  }
   
 
   togglePauseBtn.addEventListener('click', () => {
@@ -889,9 +1194,7 @@
   });
 
   settingsBtn.addEventListener('click', () => {
-    overlayMenu.classList.add('is-hidden');
-    settingsView.classList.remove('is-hidden');
-    pauseOverlay.setAttribute('aria-labelledby', 'snake-settings-title');
+    openSettingsMenu();
   });
 
   settingsBackBtn.addEventListener('click', () => {
@@ -925,8 +1228,16 @@
   adaptiveColorsCheckbox.addEventListener('change', () => {
     adaptiveColorsEnabled = adaptiveColorsCheckbox.checked;
     adaptiveColorsStatus.textContent = 'Saving adaptive color setting...';
+    updateAdaptiveOutlineSetting();
     render();
     saveAdaptiveColors();
+  });
+
+  adaptiveOutlineCheckbox.addEventListener('change', () => {
+    adaptiveOutlineEnabled = adaptiveOutlineCheckbox.checked;
+    adaptiveOutlineStatus.textContent = 'Saving snake outline setting...';
+    render();
+    saveAdaptiveOutline();
   });
 
   redGreenColorblindCheckbox.addEventListener('change', () => {
@@ -936,12 +1247,28 @@
     saveRedGreenColorblind();
   });
 
+  customSnakeColorInput.addEventListener('change', applyCustomColorChanges);
+  customAppleColorInput.addEventListener('change', applyCustomColorChanges);
+  restoreCustomColorsBtn.addEventListener('click', () => {
+    customColors = { ...DEFAULT_CUSTOM_COLORS };
+    updateCustomColorInputs();
+    customColorsStatus.textContent = 'Saving default colors...';
+    render();
+    saveCustomColors('Default colors restored.');
+  });
+
   closeBtn.addEventListener('click', () => {
     hideContainer();
   });
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (message?.type === 'OPEN_SETTINGS') {
+        openSettingsMenu();
+        sendResponse({ ok: true });
+        return;
+      }
+
       if (message?.type === 'PLAY_GAME') {
         showContainer();
         if (state.gameStatus === 'RUNNING') {
@@ -1012,7 +1339,9 @@
   renderKeyBindings();
   loadKeyBindings();
   loadAdaptiveColors();
+  loadAdaptiveOutline();
   loadRedGreenColorblind();
+  loadCustomColors();
   loadBestScore();
   loadLeaderboard();
   render();
