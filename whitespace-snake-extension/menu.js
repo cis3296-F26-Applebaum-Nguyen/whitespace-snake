@@ -1281,6 +1281,22 @@
     });
   }
 
+  // Text fields on the page: keys typed into them belong to the page, not the game.
+  // Checkboxes, radio buttons, sliders and plain buttons don't count, so steering still
+  // works after clicking one.
+  const PAGE_TEXT_FIELD = [
+    'textarea',
+    'select',
+    'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color])' +
+      ':not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=file])'
+  ].join(',');
+
+  function isTypingInPage(event) {
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    if (!(target instanceof Element) || root.contains(target)) return false;
+    return target.isContentEditable || target.matches(PAGE_TEXT_FIELD);
+  }
+
   window.addEventListener(
     'keydown',
     (e) => {
@@ -1308,6 +1324,11 @@
       }
 
       const code = keyboardCode(e);
+
+      // Typing in the page's own text fields (search boxes, comments) goes to the page.
+      // Only the arrow keys still steer there, so players can type and play at the same time.
+      if (isTypingInPage(e) && !code.startsWith('Arrow')) return;
+
       const dir = DIRECTIONS.find((direction) =>
         keyBindings[direction].some((binding) => binding.code === code)
       );
